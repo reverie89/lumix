@@ -1,0 +1,18 @@
+services:
+  lumix-dev:
+    networks:
+      - cloudflared
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lumix-dev
+    restart: unless-stopped
+    ports:
+      - "55913:55913"
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+
+networks:
+  cloudflared:
+    external: true

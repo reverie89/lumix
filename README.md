@@ -26,7 +26,7 @@ at the top to use it (and your Stremio catalogs) in Chinese.
 
 ## Self-host
 
-To run this addon you can run the stable version (latest) with the docker-compose.yaml file provided:
+To run this addon you can run the stable version (latest) with a `compose.yaml` like this:
 
 ```yaml
 services:

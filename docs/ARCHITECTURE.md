@@ -165,7 +165,8 @@ internet. The public config-page stack is untouched.
 - The sqlite database lives at `./data/lumix.db` (gitignored, hardcoded —
   tests run on an in-memory database).
 - Bare-metal development needs Node 26.
-- The repo's `docker-compose.yaml` is a dev deployment (`lumix-dev`, host
-  55912 → container 55913, `env_file: .env`, `./data` bind mount); README
-  carries the production compose, CI pushes images to ghcr.io, and
-  `script/local-*-build.sh` builds them locally.
+- The repo's `compose.yaml` (`lumix`) and `compose-dev.yaml` (`lumix-dev`,
+  joined to the external `cloudflared` network) both build from the
+  Dockerfile and publish port 55913 with `env_file: .env` and a `./data`
+  bind mount; README carries the production compose, CI pushes images to
+  ghcr.io, and `script/local-*-build.sh` builds them locally.
