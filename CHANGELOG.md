@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- 酷播 (kubb.tv) provider — catalog, meta and stream endpoints on the same upstream API the removed 爱壹帆 fronted; signed calls take the cert from the provider's own page (`window.pConfig`), cached per host family, with one re-signed retry when the API answers 用户签名错误 (what a cert rotation produces); `IYF_HOSTS` becomes `KUBB_HOSTS`, and old config links drop the dead provider and gain 酷播 with default tiers
+
+### Removed
+
+- 爱壹帆 (iyf) provider — replaced by 酷播
+
+### Changed
+
+- provider searches verify the stream title — the shared matcher keeps CJK characters and every provider streams only the row that confidently matches the requested display or original title
+- cached catalog pages and the boot's own warm traffic skip the rate-limit budget; boot warming walks each default board's first two pages one paced fetch at a time
+- the docker compose files rename — `compose.yaml` (`lumix`) and `compose-dev.yaml` (`lumix-dev`, joined to the external `cloudflared` network); README and ARCHITECTURE point at the new names
+- dependencies bumped within their ranges
+
 ## [0.4.0] - 2026-11-24
 
 ### Added

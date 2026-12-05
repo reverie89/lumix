@@ -1,6 +1,6 @@
 {
   "name": "lumix",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Stream dramas, series and movies",
   "scripts": {
     "start": "node --env-file=.env dist/server.js",
