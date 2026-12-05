@@ -197,6 +197,46 @@ async function getContent(
   return null;
 }
 
+// One authority for the catalog response-cache key: buildCatalogHandler
+// writes through it and catalogCacheHit (the rate-limit bypass) reads
+// through it, so the two can never drift
+const catalogCacheKey = (
+  type: string,
+  id: string,
+  skip?: string,
+  search?: string,
+): string => `catalog:${type}:${id}:${skip}:${search}`;
+
+/**
+ * True when a catalog request would be answered from the response cache —
+ * the signal the catalog rate limiter uses to serve cached pages without
+ * counting them. The extra segment parses exactly like the addon SDK's
+ * router (`new URLSearchParams` on the last path segment), so the key
+ * always matches the handler's; anything unparsable reads as a miss.
+ */
+export function catalogCacheHit(path: string): boolean {
+  const segments = path.split("/").filter(Boolean);
+  const resource = segments.indexOf("catalog");
+  if (resource < 0) return false;
+  const [, type, rawId, rawExtra] = segments.slice(resource);
+  if (!type || !rawId) return false;
+  // The SDK route anchors ".json" on the last segment, id or extra alike
+  const id = rawExtra
+    ? rawId
+    : rawId.replace(/\.json$/, "");
+  const extra = new URLSearchParams((rawExtra ?? "").replace(/\.json$/, ""));
+  return (
+    cache.get(
+      catalogCacheKey(
+        type,
+        id,
+        extra.get("skip") ?? undefined,
+        extra.get("search") ?? undefined,
+      ),
+    ) != null
+  );
+}
+
 export async function buildCatalogHandler(
   args: AddonCatalogHandlerArgs,
   config: UserConfig = defaultConfig,
@@ -206,7 +246,7 @@ export async function buildCatalogHandler(
   try {
     const { id, type } = args;
     const { skip, search } = args.extra;
-    const catalogKey = `catalog:${type}:${id}:${skip}:${search}`;
+    const catalogKey = catalogCacheKey(type, id, skip, search);
     const cacheCatalog = cache.get(catalogKey);
     if (cacheCatalog) return cacheCatalog;
     const filteredProviders = filterProvider(providers, id, config, "catalog");

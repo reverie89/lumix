@@ -61,7 +61,7 @@ services:
       # Server configuration
       ## Rate-limit keys from x-forwarded-for/cf-connecting-ip (true); false uses the socket address | true
       - TRUST_PROXY=
-      ## Warm the default catalogs on startup | true
+      ## Warm each default board's first two pages on startup, paced to go easy on upstream | true
       - WARM_CACHE=
       ## Maximum timeout in milliseconds | 7000
       - RETRY_TIMEOUT_MS=
@@ -77,7 +77,7 @@ services:
       - INTERNAL_PORT=
 
       # Rate limit
-      ## Catalog window minutes / request limit per provider | 10 / 200
+      ## Catalog window minutes / request limit per provider (pages already cached don't count) | 10 / 200
       - CATALOG_WINDOW_MINUTES=
       - CATALOG_REQUEST_LIMIT=
       ## Meta window minutes / request limit | 10 / 60

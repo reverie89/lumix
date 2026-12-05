@@ -9,12 +9,13 @@ import {
   Subtitle,
 } from "@stremio-addon/sdk";
 import { rateLimiter } from "hono-rate-limiter";
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import {
   buildCatalogHandler,
   buildMetaHandler,
   buildStreamHandler,
   buildSubtitleHandler,
+  catalogCacheHit,
 } from "../../lib/addon.js";
 import {
   buildManifest,
@@ -201,6 +202,20 @@ const subtitlesLimiter = getLimiter(
   ENV.SUBTITLES_REQUEST_LIMIT,
 );
 
+// Cached catalog pages are free: a request the handler will answer from
+// memory skips the budget, and so does the boot's own warm traffic
+// ("x-lumix-warm", the same marker visitLog drops) — otherwise a restart
+// inside the window would burn the loopback budget mid-warm-up
+const catalogLimiterWithBypass: MiddlewareHandler = async (c, next) => {
+  if (
+    c.req.header("x-lumix-warm") ||
+    catalogCacheHit(new URL(c.req.raw.url).pathname)
+  ) {
+    return next();
+  }
+  return catalogLimiter(c, next);
+};
+
 // Handle config routes
 stremio.get("/manifest.json", (c) => {
   const manifest = buildManifest(undefined, getRequestOrigin(c));
@@ -216,7 +231,7 @@ stremio.get("/:configBase64/manifest.json", (c) => {
 // Stremio addon routes handler
 interface RouteConfig {
   route: string;
-  limiter: ReturnType<typeof rateLimiter>;
+  limiter: MiddlewareHandler;
 }
 
 // One AddonBuilder wiring shared by both route families: the default routes
@@ -272,7 +287,7 @@ function registerAddonRoutes(
 }
 
 const stremioRouteConfigs: RouteConfig[] = [
-  { route: "/catalog/*", limiter: catalogLimiter },
+  { route: "/catalog/*", limiter: catalogLimiterWithBypass },
   { route: "/meta/*", limiter: metaLimiter },
   { route: "/stream/*", limiter: streamLimiter },
   { route: "/subtitles/*", limiter: subtitlesLimiter },
@@ -469,7 +484,7 @@ export const decodeConfig = (configBase64: string): UserConfig => {
 };
 
 const configStremioRoutes: RouteConfig[] = [
-  { route: "/:configBase64/catalog/*", limiter: catalogLimiter },
+  { route: "/:configBase64/catalog/*", limiter: catalogLimiterWithBypass },
   { route: "/:configBase64/meta/*", limiter: metaLimiter },
   { route: "/:configBase64/stream/*", limiter: streamLimiter },
   { route: "/:configBase64/subtitles/*", limiter: subtitlesLimiter },

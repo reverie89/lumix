@@ -35,6 +35,11 @@ export const KISSKH_DEFAULT_MIRRORS = ENV.KISSKH_MIRRORS.filter(isMirrorUrl);
 // user-chosen fallback position once it recovers.
 export const MIRROR_FAIL_TTL_MS = 10 * 60 * 1000;
 
+// Boot warming pauses this long between catalog page fetches — one board
+// page every few seconds keeps the warm-up a trickle upstream instead of
+// a burst (see warmCache in server.ts)
+export const WARM_PAGE_DELAY_MS = 3 * 1000;
+
 // ole (欧乐) serves everything through one JSON API host (OLE_HOSTS
 // in .env) — the web mirrors never see addon traffic.
 // Kept configurable like the kisskh mirrors so a rotated host can be added
