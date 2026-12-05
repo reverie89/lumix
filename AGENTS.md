@@ -126,11 +126,10 @@ what git history is for.
   user for permission to commit, and only commit (with a Conventional
   Commits message) when they approve.
 - A commit message is `type(scope): subject` — lowercase, imperative, no
-  trailing period. Scope is the localized area (`providers`, `landing`,
-  `manifest`…), omitted when the change spans the app. Add a short body only
-  when the why isn't obvious from the subject. Never add attribution
-  trailers (e.g. `Co-Authored-By:`). The initial commit is the one
-  exception: it stays `Initial commit`.
+  trailing period, subject-only, 50 chars max. Scope is the localized area
+  (`providers`, `landing`, `manifest`…), omitted when the change spans the
+  app. Never add attribution trailers (e.g. `Co-Authored-By:`). The initial
+  commit is the one exception: it stays `Initial commit`.
 - If the user commits themselves, do not amend or rewrite their history
   unless asked.
 
