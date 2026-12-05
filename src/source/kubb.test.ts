@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetaDetail } from "@stremio-addon/sdk";
-import { KubbScraper, kubbFamily, kubbSignature } from "./kubb.js";
+import {
+  extractPageCert,
+  KubbScraper,
+  kubbFamily,
+  kubbSignature,
+  type KubbCert,
+} from "./kubb.js";
 import { Provider } from "../utils/config.js";
 import { KUBB_DEFAULT_MIRRORS } from "../utils/constant.js";
 
@@ -168,9 +174,23 @@ const playFixture = {
   },
 };
 
-const scraper = new KubbScraper(Provider.KUBB);
+// The cert the live page shipped when the signature vector below was
+// captured — the scraper fetches it from the page at runtime, tests inject
+// it through the page fixture
+const pageCert: KubbCert = {
+  publicKey:
+    "CJSvDZGuEJSuCYurC3TVKqTVCJOmBZ8nCounCp0kCZ0rNpPYD6LXDp0sCZSoE3GpC6LYDMKsDc8nOJOmCJOtPMKvNsCnOZWtOparD35aPcOvDZbaCJStE34vD64vCJ0nOMKp",
+  privateKey: "SvDZJSvDZGuEJSuCYurC",
+};
+const pageHtml = `<html><script>window.siteState={"config":[{"inviteSwitch":false,"pConfig":{"publicKey":"${pageCert.publicKey}","privateKey":["${pageCert.privateKey}"]}}]}</script></html>`;
+const rotatedHtml = `<html><script>{"pConfig":{"publicKey":"Bcertpublickey","privateKey":["Bcertprivatekey"]}}</script></html>`;
+
+// A fresh scraper per test: the page-cert cache is per instance, so every
+// test starts without one and its page fetch lands at the same call index
+let scraper: KubbScraper;
 
 beforeEach(() => {
+  scraper = new KubbScraper(Provider.KUBB);
   axiosGet.mockReset();
   dbUpsertStream.mockReset();
   dbGetProviderContent.mockReset();
@@ -182,11 +202,12 @@ beforeEach(() => {
 
 describe("kubbSignature", () => {
   it("matches the live API for a known query", () => {
-    // Captured from the site page's window.pConfig cert and accepted by
-    // m10.kubb.tv (a wrong signature answers 用户签名错误)
+    // The page cert captured below was accepted by m10.kubb.tv (a wrong
+    // signature answers 用户签名错误)
     expect(
       kubbSignature(
         "cinema=1&device=1&player=CkPlayer&tech=HLS&country=US&lang=cns&v=1&id=aEbPiRo7rz4",
+        pageCert,
       ),
     ).toBe(
       "vv=39e7488d7d0ee55ecf92874758f9c139&pub=CJSvDZGuEJSuCYurC3TVKqTVCJOmBZ8nCounCp0kCZ0rNpPYD6LXDp0sCZSoE3GpC6LYDMKsDc8nOJOmCJOtPMKvNsCnOZWtOparD35aPcOvDZbaCJStE34vD64vCJ0nOMKp",
@@ -196,14 +217,96 @@ describe("kubbSignature", () => {
   it("signs the decoded values, so encoded and raw forms agree", () => {
     // The upstream decodes each value before checking the hash — signing the
     // percent-encoded form fails on every non-ASCII (Chinese) value
-    const encoded = kubbSignature("cinema=1&v=1&region=%E5%A4%A7%E9%99%86");
-    const raw = kubbSignature("cinema=1&v=1&region=大陆");
+    const encoded = kubbSignature(
+      "cinema=1&v=1&region=%E5%A4%A7%E9%99%86",
+      pageCert,
+    );
+    const raw = kubbSignature("cinema=1&v=1&region=大陆", pageCert);
     expect(encoded).toBe(raw);
   });
 
   it("is hex-only under the page cert's pub", () => {
-    const signature = kubbSignature("cinema=1&v=1");
+    const signature = kubbSignature("cinema=1&v=1", pageCert);
     expect(signature).toMatch(/^vv=[0-9a-f]{32}&pub=[A-Za-z0-9]+$/);
+  });
+});
+
+describe("extractPageCert", () => {
+  it("parses the pConfig object out of the page's state JSON", () => {
+    expect(extractPageCert(pageHtml)).toEqual(pageCert);
+  });
+
+  it("accepts the window.pConfig assignment form", () => {
+    const html = `<script>window.pConfig={"publicKey":"pub123","privateKey":["pri456"]}</script>`;
+    expect(extractPageCert(html)).toEqual({
+      publicKey: "pub123",
+      privateKey: "pri456",
+    });
+  });
+
+  it("rejects pages without a usable pConfig", () => {
+    expect(extractPageCert("<html>no cert here</html>")).toBeNull();
+    expect(
+      extractPageCert(`<script>{"pConfig":{"publicKey":"only-one-field"}}</script>`),
+    ).toBeNull();
+    expect(
+      extractPageCert(`<script>{"pConfig":broken{</script>`),
+    ).toBeNull();
+  });
+});
+
+describe("page cert lifecycle", () => {
+  const emptyList = {
+    data: { code: 0, msg: "", info: [{ recordcount: 0, result: [] }] },
+  };
+
+  it("fetches the page cert once for consecutive signed calls", async () => {
+    const fresh = new KubbScraper(Provider.KUBB);
+    routeAxios([
+      ["www.kubb.test", pageHtml],
+      ["api/list/Search", emptyList],
+    ]);
+    const args = [
+      { id: "kubb.series.TVSeries", type: "series", extra: {} } as any,
+      { providers: {} } as any,
+    ];
+    await fresh.getCatalog(args[0], args[1]);
+    await fresh.getCatalog(args[0], args[1]);
+    const pageCalls = axiosGet.mock.calls.filter(([url]) =>
+      String(url).includes("www.kubb.test"),
+    );
+    expect(pageCalls).toHaveLength(1);
+  });
+
+  it("re-signs once with a refreshed cert when the page rotated it", async () => {
+    const fresh = new KubbScraper(Provider.KUBB);
+    let pageFetches = 0;
+    let apiCalls = 0;
+    const apiUrls: string[] = [];
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("www.kubb.test")) {
+        pageFetches += 1;
+        return Promise.resolve(pageFetches === 1 ? pageHtml : rotatedHtml);
+      }
+      apiCalls += 1;
+      apiUrls.push(url);
+      return Promise.resolve(
+        apiCalls === 1
+          ? { data: { code: 1, msg: "用户签名错误", info: [] } }
+          : emptyList,
+      );
+    });
+    const metas = await fresh.getCatalog(
+      { id: "kubb.series.TVSeries", type: "series", extra: {} } as any,
+      { providers: {} } as any,
+    );
+    expect(metas).toEqual([]);
+    // page → stale signed call → refreshed page → re-signed call
+    expect(pageFetches).toBe(2);
+    expect(apiCalls).toBe(2);
+    expect(apiUrls[1]).toContain("pub=Bcertpublickey");
+    expect(apiUrls[1]).not.toBe(apiUrls[0]);
   });
 });
 
@@ -233,7 +336,10 @@ describe("kubbFamily", () => {
 
 describe("getCatalog", () => {
   it("maps list rows to previews against the selected family", async () => {
-    routeAxios([["api/list/Search", listFixture]]);
+    routeAxios([
+      ["www.kubb.test", pageHtml],
+      ["api/list/Search", listFixture],
+    ]);
     const metas = await scraper.getCatalog(
       {
         id: "kubb.series.TVSeries",
@@ -251,9 +357,10 @@ describe("getCatalog", () => {
       type: "series",
       poster: "https://static.kubb.test/upload/video/a.jpg",
     });
-    const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
+    const url = (axiosGet.mock.calls[1]?.[0] ?? "") as string;
     // The catalog walks the config's mirrors, falling back to the env-driven
-    // deployment default (vitest pins a synthetic host in vitest.config.ts)
+    // deployment default (vitest pins a synthetic host in vitest.config.ts);
+    // the page-cert fetch precedes it
     expect(url).toContain(
       "https://m10.kubb.test/api/list/Search?cinema=1&page=1&size=16&orderby=0&desc=1&cid=0,1,4",
     );
@@ -268,24 +375,37 @@ describe("getCatalog", () => {
       ["kubb.series.4K", "&vipResource=4K"],
       ["kubb.series.Popular", "&orderby=1"],
     ] as const) {
-      routeAxios([["api/list/Search", listFixture]]);
+      routeAxios([
+        ["www.kubb.test", pageHtml],
+        ["api/list/Search", listFixture],
+      ]);
       axiosGet.mockClear();
       await scraper.getCatalog({ id, type: "series", extra: {} } as any, config);
-      // The catalog call precedes the TMDB poster lookups
-      const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
+      // The catalog call (the page-cert fetch precedes it on a cold cache;
+      // later loop iterations reuse the cached cert)
+      const url =
+        axiosGet.mock.calls
+          .map((call) => String(call[0]))
+          .find((url) => url.includes("api/list/Search")) ?? "";
       expect(url, id).toContain(fragment);
     }
   });
 
-  it("returns empty on an api error envelope", async () => {
-    axiosGet.mockResolvedValue({
-      data: { code: 1, msg: "用户签名错误", info: [] },
-    });
+  it("returns empty on a plain api error envelope without retrying", async () => {
+    routeAxios([
+      ["www.kubb.test", pageHtml],
+      [
+        "api/list/Search",
+        { data: { code: 1, msg: "参数错误", info: [] } },
+      ],
+    ]);
     const metas = await scraper.getCatalog(
       { id: "kubb.series.TVSeries", type: "series", extra: {} } as any,
       { providers: {} } as any,
     );
     expect(metas).toEqual([]);
+    // One page fetch + one api call: non-signature errors don't re-sign
+    expect(axiosGet).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -312,6 +432,7 @@ describe("searchCatalog", () => {
 describe("getMeta", () => {
   it("builds videos from the free episodes of the playlist", async () => {
     routeAxios([
+      ["www.kubb.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
     ]);
@@ -349,6 +470,7 @@ describe("getMeta", () => {
 describe("getStreams", () => {
   it("resolves the episode key and returns the hls path", async () => {
     routeAxios([
+      ["www.kubb.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       ["/v3/video/play", playFixture],
@@ -370,7 +492,7 @@ describe("getStreams", () => {
     // (cleanUrl strips the query, one row per upstream asset)
     expect(streams[0]?.url).toBe("https://cdn.test/ep1/chunklist.m3u8?vhash=x");
     expect(streams[0]?.description).toBe("S01E02");
-    const playUrl = (axiosGet.mock.calls[2]?.[0] ?? "") as string;
+    const playUrl = (axiosGet.mock.calls[3]?.[0] ?? "") as string;
     // The play call takes the requested episode's key
     expect(playUrl).toContain("/v3/video/play?cinema=1&id=i6QlMvMW794&");
     expect(dbUpsertStream).toHaveBeenCalledWith([
@@ -387,6 +509,7 @@ describe("getStreams", () => {
 
   it("falls back to the last free episode when the number is out of range", async () => {
     routeAxios([
+      ["www.kubb.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       ["/v3/video/play", playFixture],
@@ -405,12 +528,13 @@ describe("getStreams", () => {
     );
     // Two free episodes exist; episode 9 clamps to the last one (ep 2's key)
     expect(streams[0]?.url).toBe("https://cdn.test/ep1/chunklist.m3u8?vhash=x");
-    const playUrl = (axiosGet.mock.calls[2]?.[0] ?? "") as string;
+    const playUrl = (axiosGet.mock.calls[3]?.[0] ?? "") as string;
     expect(playUrl).toContain("id=i6QlMvMW794");
   });
 
   it("returns no stream when the play response carries only ads", async () => {
     routeAxios([
+      ["www.kubb.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       [
@@ -443,6 +567,7 @@ describe("getStreams", () => {
 
   it("searches the title and streams only the row that matches it", async () => {
     routeAxios([
+      ["www.kubb.test", pageHtml],
       ["briefsearch", searchFixture],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
@@ -461,9 +586,9 @@ describe("getStreams", () => {
       { providers: {} } as any,
     );
     expect(streams).toHaveLength(1);
-    // briefsearch → detail → playlist → play: the matched row's key drove
-    // the detail lookup (play itself takes the episode's key)
-    const detailUrl = (axiosGet.mock.calls[1]?.[0] ?? "") as string;
+    // page cert → briefsearch → detail: the matched row's key drove the
+    // detail lookup (play itself takes the episode's key)
+    const detailUrl = (axiosGet.mock.calls[2]?.[0] ?? "") as string;
     expect(detailUrl).toContain("/v3/video/detail?cinema=1&device=1&player=CkPlayer&tech=HLS&country=US&lang=cns&v=1&id=SERIESKEY1&");
   });
 

@@ -99,6 +99,14 @@ wins). Requests walk the picked mirrors in the user's chosen order —
 its tests pin it. The page-side mirror UX is in
 [CONFIG_PAGE.md](CONFIG_PAGE.md).
 
+Signing credentials are per provider and never user-facing: ole's `_vv` is
+a pure function of the timestamp (`vvParam`); kisskh derives its per-request
+`kkey` from the site's `common.js` bundle, cached per origin and re-fetched
+when it fails (`_getToken` in `src/source/kisskh.ts`); kubb signs its `m10.`
+calls with the cert the page ships as `pConfig` — fetched per host family,
+cached, and dropped for a single re-signed retry when the API answers
+用户签名错误 (`extractPageCert`/`getPageCert` in `src/source/kubb.ts`).
+
 ## Provider contract and vocabulary
 
 The abstract `BaseProvider` (`src/source/provider.ts`) owns the shared
@@ -115,6 +123,21 @@ config-page section (`landing.html`, `landing.js`, a `style.css` accent) +
 its mirror env var with the `public.ts` injection. Removing a provider is a
 **purge** — see "Purge, don't deprecate" in
 [AGENTS.md](../AGENTS.md).
+
+## Rate limits and boot warming
+
+Every Stremio resource route rides a per-IP limiter (`hono-rate-limiter`
+memory store; catalogs split the budget per provider through `limiterKey`).
+An exhausted budget answers with a valid payload holding a `⏱️L Rate Limit`
+placeholder row instead of an error status, so clients re-fetch after the
+window. Only cache misses count: `catalogLimiterWithBypass`
+(`src/api/router/stremio.ts`) waves a request through when
+`catalogCacheHit` (`src/lib/addon.ts`) says the handler would answer from
+the response cache, and the boot's own warm traffic (`x-lumix-warm`) is
+exempt too. `WARM_CACHE` runs `warmCache()` (`src/server.ts`) at startup:
+each default board's first two Stremio pages (~200 latest items), one
+paced fetch at a time (`WARM_PAGE_DELAY_MS`) so upstream sees a trickle,
+not a burst.
 
 ## Visit log and internal dashboard
 

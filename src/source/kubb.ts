@@ -8,6 +8,8 @@ import {
   Subtitle,
 } from "@stremio-addon/sdk";
 import crypto from "node:crypto";
+import { axiosGet } from "../utils/axios.js";
+import { cache } from "../utils/cache.js";
 import { Prefix, UserConfig } from "../utils/config.js";
 import { MirrorFailover } from "../service/mirror-failover.js";
 import ProviderService from "../service/provider/provider-service.js";
@@ -56,16 +58,54 @@ export function kubbFamily(mirror: string): KubbFamily | null {
 }
 
 /**
- * The signing cert the site serves with its page as window.pConfig:
- * vv = md5(publicKey + "&" + lowercaseDecodedQuery + "&" + privateKey[0]),
- * sent as &vv=<vv>&pub=<publicKey>. If the API answers 用户签名错误 the
- * page rotated its cert — re-read pConfig from the site HTML.
+ * The signing cert the site ships with its page (the flat `pConfig` object
+ * inside the page's state JSON): vv = md5(publicKey + "&" +
+ * lowercaseDecodedQuery + "&" + privateKey[0]), sent as &vv=<vv>&pub=
+ * <publicKey>. The page can rotate the pair at any time, so it is fetched
+ * per host family and cached — never hardcoded; a stale cert answers
+ * 用户签名错误 on every signed call.
  */
-export const KUBB_PUBLIC_KEY =
-  "CJSvDZGuEJSuCYurC3TVKqTVCJOmBZ8nCounCp0kCZ0rNpPYD6LXDp0sCZSoE3GpC6LYDMKsDc8nOJOmCJOtPMKvNsCnOZWtOparD35aPcOvDZbaCJStE34vD64vCJ0nOMKp";
-export const KUBB_PRIVATE_KEY = "SvDZJSvDZGuEJSuCYurC";
+export interface KubbCert {
+  publicKey: string;
+  privateKey: string;
+}
+
+/** The envelope msg a rotated cert produces on every signed call. */
+const SIGNATURE_ERROR = "用户签名错误";
 
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");
+
+/**
+ * Pull the pConfig cert out of the page HTML: a flat
+ * `{"publicKey":"...","privateKey":["..."]}` object, embedded either in the
+ * page's state JSON (`"pConfig":{...}`) or as a `window.pConfig={...}`
+ * assignment. Anything else — no blob, nested shapes, missing fields — is
+ * null.
+ */
+export function extractPageCert(html: string): KubbCert | null {
+  const match = /"?pConfig"?\s*[:=]\s*(\{[^{}]*\})/.exec(html);
+  if (!match?.[1]) return null;
+  try {
+    const parsed = JSON.parse(match[1]) as {
+      publicKey?: unknown;
+      privateKey?: unknown;
+    };
+    const privateKey = Array.isArray(parsed.privateKey)
+      ? parsed.privateKey[0]
+      : parsed.privateKey;
+    if (
+      typeof parsed.publicKey !== "string" ||
+      parsed.publicKey.length === 0 ||
+      typeof privateKey !== "string" ||
+      privateKey.length === 0
+    ) {
+      return null;
+    }
+    return { publicKey: parsed.publicKey, privateKey };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The site signs the query with every value percent-DECODED (its get_query
@@ -92,13 +132,13 @@ export function decodeQueryValues(query: string): string {
     .join("&");
 }
 
-/** The `vv`/`pub` pair for a query under the page cert — pinned by a
+/** The `vv`/`pub` pair for a query under a page cert — pinned by a
  * live-accepted signature in kubb.test.ts. */
-export function kubbSignature(query: string): string {
+export function kubbSignature(query: string, cert: KubbCert): string {
   const vv = md5(
-    `${KUBB_PUBLIC_KEY}&${decodeQueryValues(query).toLowerCase()}&${KUBB_PRIVATE_KEY}`,
+    `${cert.publicKey}&${decodeQueryValues(query).toLowerCase()}&${cert.privateKey}`,
   );
-  return `vv=${vv}&pub=${KUBB_PUBLIC_KEY}`;
+  return `vv=${vv}&pub=${cert.publicKey}`;
 }
 
 // kubb API rows: catalog list, briefsearch hits and the detail info share the
@@ -199,21 +239,61 @@ export class KubbScraper extends BaseProvider {
     return image ? `${image}/${path.replace(/^\//, "")}` : path;
   }
 
+  // The page cert per host family, fetched from the family's page on first
+  // use. The in-flight map folds concurrent callers (warmCache fires ~170
+  // signed calls at boot) into one page fetch per family.
+  private certsByHost = new Map<string, KubbCert>();
+  private certFetches = new Map<string, Promise<KubbCert | null>>();
+
+  /** Forget a family's cert and its url-cached page HTML — the next signed
+   * call fetches the page again and picks up a rotated cert. */
+  private dropCert(family: KubbFamily): void {
+    const host = new URL(family.site).hostname;
+    this.certsByHost.delete(host);
+    cache.delete(`url:${family.site}`);
+  }
+
+  private async getPageCert(family: KubbFamily): Promise<KubbCert | null> {
+    const host = new URL(family.site).hostname;
+    const cached = this.certsByHost.get(host);
+    if (cached) return cached;
+    const pending = this.certFetches.get(host);
+    if (pending) return pending;
+    const fetch = (async () => {
+      const html = await axiosGet<string>(family.site);
+      const cert = html ? extractPageCert(html) : null;
+      if (!cert) {
+        this.logger.warn(`No page cert for ${host} | signed calls disabled`);
+        return null;
+      }
+      this.certsByHost.set(host, cert);
+      return cert;
+    })().finally(() => this.certFetches.delete(host));
+    this.certFetches.set(host, fetch);
+    return fetch;
+  }
+
   /**
    * GET a signed API path on the selected family's m10 host. Non-zero
-   * envelopes resolve to null so mirror failover sees the failure.
+   * envelopes resolve to null so mirror failover sees the failure. A
+   * 用户签名错误 envelope means the page rotated its cert: drop the cached
+   * cert (and the poisoned url cache entry — the error arrived as a 200 and
+   * is cached as a success) and re-sign exactly once.
    */
   private async getApi<T>(
     path: string,
     query: string,
     config?: UserConfig,
+    retried = false,
   ): Promise<T | null> {
     const family = this.getFamily(config);
     if (!family) {
       this.logger.warn(`No host family for request | ${path}`);
       return null;
     }
-    const url = `${family.api}${path}?${query}&${kubbSignature(query)}`;
+    const cert = await this.getPageCert(family);
+    if (!cert) return null;
+    const url = `${family.api}${path}?${query}&${kubbSignature(query, cert)}`;
     const payload = await kubbFailover.get<ApiResponse<T>>(url, {
       headers: {
         ...this.headers,
@@ -222,6 +302,12 @@ export class KubbScraper extends BaseProvider {
       },
     });
     if (!payload?.data || payload.data.code !== 0) {
+      if (!retried && payload?.data?.msg?.includes(SIGNATURE_ERROR)) {
+        this.logger.warn(`Signature rejected | ${path} | refreshing page cert`);
+        this.dropCert(family);
+        cache.delete(`url:${url}`);
+        return this.getApi<T>(path, query, config, true);
+      }
       this.logger.warn(
         `API error | ${path} ${payload?.data?.msg ?? "no data"}`,
       );
