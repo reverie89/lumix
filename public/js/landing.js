@@ -293,11 +293,11 @@ document.querySelectorAll(".paste-btn").forEach((btn) => {
 
 // One provider entry: its panel, tier fieldsets, default mirrors, and its
 // own mirror widget state. A new provider adds a PROVIDERS entry + panel.
-const PROVIDERS = ["kisskh", "ole", "iyf"];
+const PROVIDERS = ["kisskh", "ole", "kubb"];
 const PROVIDER_TIERS = {
   kisskh: ["type", "region", "status", "update"],
   ole: ["type", "region", "update"],
-  iyf: ["type", "region", "year", "quality", "sort"],
+  kubb: ["type", "region", "year", "quality", "sort"],
 };
 
 // Tier options in canonical order. Values are the server's option names (the
@@ -347,7 +347,7 @@ const TIER_OPTIONS = {
     ],
     update: ["Popular", "Last Update", "Score", "Release Date"],
   },
-  iyf: {
+  kubb: {
     type: ["TVSeries", "Movies", "Variety", "Anime", "ShortDrama"],
     region: [
       "Chinese",
@@ -439,18 +439,18 @@ const optionLabel = (value) =>
   language === "zh"
     ? (OPTION_LABELS_ZH[value] ?? value)
     : (OPTION_LABELS[value] ?? value);
-const PROVIDER_LABELS = { kisskh: "kisskh", ole: "欧乐", iyf: "爱壹帆" };
+const PROVIDER_LABELS = { kisskh: "kisskh", ole: "欧乐", kubb: "酷播" };
 
 const DEFAULT_MIRRORS = {
   kisskh: JSON.parse(document.getElementById("defaultMirrors").textContent),
   ole: JSON.parse(
     document.getElementById("oleDefaultMirrors").textContent,
   ),
-  iyf: JSON.parse(document.getElementById("iyfDefaultMirrors").textContent),
+  kubb: JSON.parse(document.getElementById("kubbDefaultMirrors").textContent),
 };
-// all three providers start enabled on a fresh page (kisskh, 欧乐, 爱壹帆);
+// all three providers start enabled on a fresh page (kisskh, 欧乐, 酷播);
 // the ✕ and the chips remove and re-add each one
-const FRESH_ENABLED = { kisskh: true, ole: true, iyf: true };
+const FRESH_ENABLED = { kisskh: true, ole: true, kubb: true };
 
 function el(tag, className) {
   const node = document.createElement(tag);

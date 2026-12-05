@@ -12,8 +12,8 @@ describe("limiterKey", () => {
     expect(limiterKey("catalog", IP, "/catalog/series/ole.series.TVSeries.json")).toBe(
       `${IP}:ole`,
     );
-    expect(limiterKey("catalog", IP, "/catalog/series/iyf.series.TVSeries.json")).toBe(
-      `${IP}:iyf`,
+    expect(limiterKey("catalog", IP, "/catalog/series/kubb.series.TVSeries.json")).toBe(
+      `${IP}:kubb`,
     );
   });
 

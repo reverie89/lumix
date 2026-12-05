@@ -42,10 +42,10 @@ import {
   OLE_HIDDEN_CATALOGS,
 } from "../../source/ole-catalogs.js";
 import {
-  expandIyfCatalogs,
-  IYF_HIDDEN_CATALOGS,
-  normalizeIyfTiers,
-} from "../../source/iyf-catalogs.js";
+  expandKubbCatalogs,
+  KUBB_HIDDEN_CATALOGS,
+  normalizeKubbTiers,
+} from "../../source/kubb-catalogs.js";
 import { isMirrorUrl } from "../../utils/format.js";
 import { SHORT_NAME } from "../../utils/constant.js";
 import { ENV } from "../../utils/env.js";
@@ -288,7 +288,7 @@ const asStringArray = (value: any): string[] =>
 const KNOWN_PROVIDERS: readonly Provider[] = [
   Provider.KISSKH,
   Provider.OLE,
-  Provider.IYF,
+  Provider.KUBB,
 ];
 
 // The config's top-level `order` names the enabled providers in the order the
@@ -378,8 +378,8 @@ function normalizeConfig(raw: any): UserConfig {
         expandKisskhCatalogs(tiers),
         KISSKH_HIDDEN_CATALOGS,
       );
-    } else if (provider === Provider.IYF) {
-      const tiers = normalizeIyfTiers({
+    } else if (provider === Provider.KUBB) {
+      const tiers = normalizeKubbTiers({
         order: asStringArray(rawSettings.order),
         type: asStringArray(rawSettings.type),
         region: asStringArray(rawSettings.region),
@@ -391,8 +391,8 @@ function normalizeConfig(raw: any): UserConfig {
         config,
         provider,
         { ...tiers, mirrors },
-        expandIyfCatalogs(tiers),
-        IYF_HIDDEN_CATALOGS,
+        expandKubbCatalogs(tiers),
+        KUBB_HIDDEN_CATALOGS,
       );
     } else {
       const tiers = normalizeOleTiers({

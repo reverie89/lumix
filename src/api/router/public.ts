@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { defaultConfig } from "../../lib/manifest.js";
 import { ENV } from "../../utils/env.js";
 import {
-  IYF_DEFAULT_MIRRORS,
+  KUBB_DEFAULT_MIRRORS,
   KISSKH_DEFAULT_MIRRORS,
   OLE_DEFAULT_MIRRORS,
 } from "../../utils/constant.js";
@@ -18,8 +18,8 @@ const publicRouter = new Hono();
 const oleHost = OLE_DEFAULT_MIRRORS[0]
   ? new URL(OLE_DEFAULT_MIRRORS[0]).hostname
   : "";
-const iyfHost = IYF_DEFAULT_MIRRORS[0]
-  ? new URL(IYF_DEFAULT_MIRRORS[0]).hostname
+const kubbHost = KUBB_DEFAULT_MIRRORS[0]
+  ? new URL(KUBB_DEFAULT_MIRRORS[0]).hostname
   : "";
 
 // Serve custom landing page at root
@@ -31,10 +31,10 @@ const getLandingPage = () => {
     DEFAULT_CONFIG: JSON.stringify(defaultConfig),
     DEFAULT_MIRRORS: JSON.stringify(KISSKH_DEFAULT_MIRRORS),
     OLE_DEFAULT_MIRRORS: JSON.stringify(OLE_DEFAULT_MIRRORS),
-    IYF_DEFAULT_MIRRORS: JSON.stringify(IYF_DEFAULT_MIRRORS),
+    KUBB_DEFAULT_MIRRORS: JSON.stringify(KUBB_DEFAULT_MIRRORS),
     // The mirror input's placeholder tracks the default host (see oleHost)
     OLE_HOST: oleHost,
-    IYF_HOST: iyfHost,
+    KUBB_HOST: kubbHost,
     // The tagline only credits TMDB on deployments that actually enrich with
     // it; both languages' credit text ships as one payload the page appends
     // to its (localized) tagline

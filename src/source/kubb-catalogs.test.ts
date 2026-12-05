@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  expandIyfCatalogs,
-  getIyfQuery,
-  normalizeIyfTiers,
-} from "./iyf-catalogs.js";
+  expandKubbCatalogs,
+  getKubbQuery,
+  normalizeKubbTiers,
+} from "./kubb-catalogs.js";
 
-describe("expandIyfCatalogs", () => {
+describe("expandKubbCatalogs", () => {
   it("expands each type pick to its own row (Movies is the movie side)", () => {
-    const ids = expandIyfCatalogs({
+    const ids = expandKubbCatalogs({
       type: ["Movies", "Anime"],
       region: [],
       year: [],
       quality: [],
       sort: [],
     });
-    expect(ids.sort()).toEqual(["iyf.movie.Movies", "iyf.series.Anime"]);
+    expect(ids.sort()).toEqual(["kubb.movie.Movies", "kubb.series.Anime"]);
   });
 
   it("adds a series and a movies row per region, year, quality and sort pick", () => {
@@ -24,7 +24,7 @@ describe("expandIyfCatalogs", () => {
       ["quality", "4K"],
       ["sort", "Popular"],
     ] as const) {
-      const ids = expandIyfCatalogs({
+      const ids = expandKubbCatalogs({
         type: [],
         region: [],
         year: [],
@@ -33,14 +33,14 @@ describe("expandIyfCatalogs", () => {
         [tier]: [pick],
       });
       expect(ids.sort()).toEqual([
-        `iyf.movie.${pick}`,
-        `iyf.series.${pick}`,
+        `kubb.movie.${pick}`,
+        `kubb.series.${pick}`,
       ]);
     }
   });
 
   it("expands tiers in the configured order", () => {
-    const ids = expandIyfCatalogs({
+    const ids = expandKubbCatalogs({
       order: ["sort", "type", "region"],
       type: ["TVSeries"],
       region: ["Korean"],
@@ -49,16 +49,16 @@ describe("expandIyfCatalogs", () => {
       sort: ["Popular"],
     });
     expect(ids).toEqual([
-      "iyf.series.Popular",
-      "iyf.movie.Popular",
-      "iyf.series.TVSeries",
-      "iyf.series.Korean",
-      "iyf.movie.Korean",
+      "kubb.series.Popular",
+      "kubb.movie.Popular",
+      "kubb.series.TVSeries",
+      "kubb.series.Korean",
+      "kubb.movie.Korean",
     ]);
   });
 
   it("drops unknown options", () => {
-    const ids = expandIyfCatalogs({
+    const ids = expandKubbCatalogs({
       type: ["午夜版"],
       region: ["亚特兰蒂斯"],
       year: ["虚空"],
@@ -69,69 +69,69 @@ describe("expandIyfCatalogs", () => {
   });
 
   it("expands __all__ to every option of the tier", () => {
-    const ids = expandIyfCatalogs({
+    const ids = expandKubbCatalogs({
       type: ["__all__"],
       region: ["__all__"],
       year: ["__all__"],
       quality: ["__all__"],
       sort: ["__all__"],
     });
-    expect(ids).toContain("iyf.movie.Movies");
-    expect(ids).toContain("iyf.series.TVSeries");
-    expect(ids).toContain("iyf.series.Variety");
-    expect(ids).toContain("iyf.series.Anime");
-    expect(ids).toContain("iyf.series.ShortDrama");
-    expect(ids).toContain("iyf.series.Western");
-    expect(ids).toContain("iyf.movie.Others");
-    expect(ids).toContain("iyf.series.ThisYear");
-    expect(ids).toContain("iyf.movie.1080P");
-    expect(ids).toContain("iyf.series.Latest");
+    expect(ids).toContain("kubb.movie.Movies");
+    expect(ids).toContain("kubb.series.TVSeries");
+    expect(ids).toContain("kubb.series.Variety");
+    expect(ids).toContain("kubb.series.Anime");
+    expect(ids).toContain("kubb.series.ShortDrama");
+    expect(ids).toContain("kubb.series.Western");
+    expect(ids).toContain("kubb.movie.Others");
+    expect(ids).toContain("kubb.series.ThisYear");
+    expect(ids).toContain("kubb.movie.1080P");
+    expect(ids).toContain("kubb.series.Latest");
   });
 });
 
-describe("getIyfQuery", () => {
+describe("getKubbQuery", () => {
   it("defaults the cid from the Stremio type and sorts by add time", () => {
-    expect(getIyfQuery("Korean", "series")).toEqual({
+    expect(getKubbQuery("Korean", "series")).toEqual({
       cid: "0,1,4",
       region: "韩国",
       year: "",
       quality: "",
       orderby: "0",
     });
-    expect(getIyfQuery("Korean", "movie")).toMatchObject({ cid: "0,1,3" });
+    expect(getKubbQuery("Korean", "movie")).toMatchObject({ cid: "0,1,3" });
   });
 
   it("resolves type categories regardless of the Stremio type", () => {
-    expect(getIyfQuery("Movies", "series")?.cid).toBe("0,1,3");
-    expect(getIyfQuery("ShortDrama", "movie")?.cid).toBe("0,1,8");
-    expect(getIyfQuery("Variety", "series")?.cid).toBe("0,1,5");
-    expect(getIyfQuery("Anime", "series")?.cid).toBe("0,1,6");
+    expect(getKubbQuery("Movies", "series")?.cid).toBe("0,1,3");
+    expect(getKubbQuery("ShortDrama", "movie")?.cid).toBe("0,1,8");
+    expect(getKubbQuery("Variety", "series")?.cid).toBe("0,1,5");
+    expect(getKubbQuery("Anime", "series")?.cid).toBe("0,1,6");
   });
 
   it("resolves sort picks", () => {
-    expect(getIyfQuery("Popular", "series")).toMatchObject({ orderby: "1" });
-    expect(getIyfQuery("Score", "movie")).toMatchObject({ orderby: "2" });
-    expect(getIyfQuery("Latest", "series")).toMatchObject({ orderby: "0" });
+    expect(getKubbQuery("Popular", "series")).toMatchObject({ orderby: "1" });
+    expect(getKubbQuery("Score", "movie")).toMatchObject({ orderby: "2" });
+    expect(getKubbQuery("Latest", "series")).toMatchObject({ orderby: "0" });
   });
 
   it("resolves region, year and quality picks", () => {
-    expect(getIyfQuery("Chinese", "series")).toMatchObject({ region: "大陆" });
-    expect(getIyfQuery("ThisYear", "movie")).toMatchObject({ year: "今年" });
-    expect(getIyfQuery("1080P", "series")).toMatchObject({
+    expect(getKubbQuery("Chinese", "series")).toMatchObject({ region: "大陆" });
+    expect(getKubbQuery("ThisYear", "movie")).toMatchObject({ year: "今年" });
+    expect(getKubbQuery("1080P", "series")).toMatchObject({
       quality: "1080P",
     });
   });
 
   it("returns null for unknown names", () => {
-    expect(getIyfQuery("Search", "series")).toBeNull();
-    expect(getIyfQuery("US", "series")).toBeNull();
-    expect(getIyfQuery("午夜版", "series")).toBeNull();
+    expect(getKubbQuery("Search", "series")).toBeNull();
+    expect(getKubbQuery("US", "series")).toBeNull();
+    expect(getKubbQuery("午夜版", "series")).toBeNull();
   });
 });
 
-describe("normalizeIyfTiers", () => {
+describe("normalizeKubbTiers", () => {
   it("keeps known options in order and dedupes", () => {
-    const tiers = normalizeIyfTiers({
+    const tiers = normalizeKubbTiers({
       type: ["Movies", "Movies", "Bogus"],
       region: ["Chinese", "Western"],
       year: [],
@@ -150,7 +150,7 @@ describe("normalizeIyfTiers", () => {
   });
 
   it("normalizes the tier order: unknown dropped, missing appended", () => {
-    const tiers = normalizeIyfTiers({
+    const tiers = normalizeKubbTiers({
       order: ["quality", "bogus", "quality"],
       type: [],
       region: [],
@@ -168,7 +168,7 @@ describe("normalizeIyfTiers", () => {
   });
 
   it("expands __all__ to every known option", () => {
-    const tiers = normalizeIyfTiers({
+    const tiers = normalizeKubbTiers({
       type: ["__all__"],
       region: ["__all__"],
       year: ["__all__"],

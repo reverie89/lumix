@@ -14,14 +14,14 @@
   --on-accent: #062e6f;
   --danger: #f87171;
   /* Per-provider hues: kisskh keeps the page's Google Blue, 欧乐 the matching
-     Google dark-theme green. Sections and provider rows read these through
-     --provider-accent / --provider-on-accent */
+     Google dark-theme green, 酷播 the matching cyan. Sections and provider
+     rows read these through --provider-accent / --provider-on-accent */
   --kisskh-accent: var(--accent);
   --kisskh-on-accent: var(--on-accent);
   --ole-accent: #81c995;
   --ole-on-accent: #072711;
-  --iyf-accent: #fdd663;
-  --iyf-on-accent: #3c2b00;
+  --kubb-accent: #78d9ec;
+  --kubb-on-accent: #062e3f;
   --rounded-md: 10px;
   --rounded-lg: 14px;
   --xxs: 0.2rem;
@@ -410,9 +410,9 @@ p:first-child {
   --provider-accent: var(--ole-accent);
   --provider-on-accent: var(--ole-on-accent);
 }
-.provider-section[data-provider="iyf"] {
-  --provider-accent: var(--iyf-accent);
-  --provider-on-accent: var(--iyf-on-accent);
+.provider-section[data-provider="kubb"] {
+  --provider-accent: var(--kubb-accent);
+  --provider-on-accent: var(--kubb-on-accent);
 }
 .provider-name {
   margin-top: 0;
@@ -447,9 +447,9 @@ p:first-child {
   background: var(--ole-accent);
   color: var(--ole-on-accent);
 }
-#provider-order .order-row[data-value="iyf"] .order-index {
-  background: var(--iyf-accent);
-  color: var(--iyf-on-accent);
+#provider-order .order-row[data-value="kubb"] .order-index {
+  background: var(--kubb-accent);
+  color: var(--kubb-on-accent);
 }
 #provider-more .chip[data-value="kisskh"] {
   border-color: var(--kisskh-accent);
@@ -459,9 +459,9 @@ p:first-child {
   border-color: var(--ole-accent);
   color: var(--ole-accent);
 }
-#provider-more .chip[data-value="iyf"] {
-  border-color: var(--iyf-accent);
-  color: var(--iyf-accent);
+#provider-more .chip[data-value="kubb"] {
+  border-color: var(--kubb-accent);
+  color: var(--kubb-accent);
 }
 .config-hint {
   color: var(--danger);
@@ -636,6 +636,6 @@ p:first-child {
 .provider-tag.ole {
   color: var(--ole-accent);
 }
-.provider-tag.iyf {
-  color: var(--iyf-accent);
+.provider-tag.kubb {
+  color: var(--kubb-accent);
 }

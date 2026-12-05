@@ -268,6 +268,7 @@ class TMDBService {
     const search: ContentDetail = {
       id: result.id.toString(),
       title: result.name,
+      originalTitle: result.original_name,
       overview: result.overview,
       year: safeYear(result.first_air_date),
       type: "series",
@@ -354,6 +355,7 @@ class TMDBService {
         return {
           id: imdbId,
           title: series.name,
+          originalTitle: series.original_name,
           overview: series.overview,
           year: year,
           type: "series",
@@ -423,6 +425,7 @@ class TMDBService {
     const content: ContentDetail = {
       id: movie.id.toString(),
       title: movie.title,
+      originalTitle: movie.original_title,
       overview: movie.overview,
       year: year,
       type: "movie",
@@ -456,6 +459,7 @@ class TMDBService {
     );
     if (!raw) return null;
     const title = "name" in raw ? raw.name : raw.title;
+    const originalTitle = "name" in raw ? raw.original_name : raw.original_title;
     const date = "first_air_date" in raw ? raw.first_air_date : raw.release_date;
     const imdb = raw.external_ids?.imdb_id ?? raw.imdb_id;
     const year = safeYear(date);
@@ -463,6 +467,7 @@ class TMDBService {
     const content: ContentDetail = {
       id: raw.id.toString(),
       title,
+      originalTitle,
       overview: raw.overview,
       year,
       type,

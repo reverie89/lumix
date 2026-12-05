@@ -289,6 +289,56 @@ describe("getStreams", () => {
     );
     expect(streams).toEqual([]);
   });
+
+  it("searches the title and streams only the row that matches it", async () => {
+    // Route by endpoint: search rows feed the target pick, the detail
+    // fixture feeds the stream generation
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = args[0] as string;
+      return Promise.resolve(
+        url.includes("/index/search/") ? searchFixture : detailFixture,
+      );
+    });
+    const streams = await scraper.getStreams(
+      {
+        // No oleId: the target comes from the title search
+        id: "tt456:1:2",
+        title: "某剧集",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 2,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams).toHaveLength(1);
+    // search → detail: the matched row's vod id drove the detail lookup
+    const detailUrl = (axiosGet.mock.calls[1]?.[0] ?? "") as string;
+    expect(detailUrl).toContain("/v1/pub/vod/detail/10/true?");
+  });
+
+  it("streams nothing when no search row matches the requested title", async () => {
+    axiosGet.mockResolvedValue(searchFixture);
+    const streams = await scraper.getStreams(
+      {
+        // The live failure shape: the provider search returns lookalike
+        // keyword rows only — taking row [0] streamed a different show
+        id: "tt33057229",
+        title: "雪落长河",
+        originalTitle: "A River snowed Under",
+        year: 2025,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams).toEqual([]);
+    // Only the two searches ran — no detail/play chain off a wrong row
+    expect(axiosGet).toHaveBeenCalledTimes(2);
+    expect(String(axiosGet.mock.calls[0]?.[0])).toContain("/v1/pub/index/search/");
+    expect(String(axiosGet.mock.calls[1]?.[0])).toContain("/v1/pub/index/search/");
+  });
 });
 
 describe("getDetail", () => {

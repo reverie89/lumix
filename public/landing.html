@@ -226,24 +226,24 @@
                     </fieldset>
                 </div>
 
-                <!-- 爱壹帆 section -->
-                <div class="provider-section" id="panel-iyf" data-provider="iyf" hidden>
-                    <h4 class="provider-name">爱壹帆</h4>
-                    <fieldset class="config-group" id="iyf-mirrors-group">
+                <!-- 酷播 section -->
+                <div class="provider-section" id="panel-kubb" data-provider="kubb" hidden>
+                    <h4 class="provider-name">酷播</h4>
+                    <fieldset class="config-group" id="kubb-mirrors-group">
                         <legend data-i18n="apiHosts">API hosts</legend>
                         <p class="hint" data-i18n="hostsHint">At least one required · tried top to bottom ·
                             failed hosts are retried after 10 min</p>
-                        <ol class="order-list" id="iyf-mirror-order"></ol>
-                        <p class="hint" id="iyf-mirror-more-label" hidden data-i18n="moreHosts">More hosts · tap to add as a fallback</p>
-                        <div class="chip-grid" id="iyf-mirror-more"></div>
+                        <ol class="order-list" id="kubb-mirror-order"></ol>
+                        <p class="hint" id="kubb-mirror-more-label" hidden data-i18n="moreHosts">More hosts · tap to add as a fallback</p>
+                        <div class="chip-grid" id="kubb-mirror-more"></div>
                         <div class="mirror-add">
-                            <input type="text" id="iyf-mirror-input" placeholder="{{IYF_HOST}}"
+                            <input type="text" id="kubb-mirror-input" placeholder="{{KUBB_HOST}}"
                                 autocomplete="off" inputmode="url" aria-label="Add a custom API host URL"
                                 data-i18n-aria="hostInputAria">
-                            <button type="button" class="paste-btn" data-target="iyf-mirror-input" data-i18n="paste">Paste</button>
-                            <button type="button" id="iyf-mirror-add-btn" class="copy-btn" data-i18n="add">Add</button>
+                            <button type="button" class="paste-btn" data-target="kubb-mirror-input" data-i18n="paste">Paste</button>
+                            <button type="button" id="kubb-mirror-add-btn" class="copy-btn" data-i18n="add">Add</button>
                         </div>
-                        <p class="hint mirror-error" id="iyf-mirror-error" role="alert" hidden></p>
+                        <p class="hint mirror-error" id="kubb-mirror-error" role="alert" hidden></p>
                     </fieldset>
 
                     <!-- Tiers: an ordered pick list per tier — the row order (and the
@@ -258,9 +258,9 @@
                             </span>
                         </legend>
                         <p class="hint" data-i18n="tierHintType">At least one tier must have picks · rows appear in Stremio in this order</p>
-                        <ol class="order-list" id="iyf-type-order"></ol>
-                        <p class="hint" id="iyf-type-more-label" hidden data-i18n="more">More · tap to add</p>
-                        <div class="chip-grid" id="iyf-type-more"></div>
+                        <ol class="order-list" id="kubb-type-order"></ol>
+                        <p class="hint" id="kubb-type-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="kubb-type-more"></div>
                     </fieldset>
 
                     <fieldset class="config-group" data-tier="region">
@@ -274,9 +274,9 @@
                         </legend>
                         <p class="hint" data-i18n="tierHintRegion">At least one tier must have picks · each region adds a series and a movies catalog ·
                             rows appear in Stremio in this order</p>
-                        <ol class="order-list" id="iyf-region-order"></ol>
-                        <p class="hint" id="iyf-region-more-label" hidden data-i18n="more">More · tap to add</p>
-                        <div class="chip-grid" id="iyf-region-more"></div>
+                        <ol class="order-list" id="kubb-region-order"></ol>
+                        <p class="hint" id="kubb-region-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="kubb-region-more"></div>
                     </fieldset>
 
                     <fieldset class="config-group" data-tier="year">
@@ -290,9 +290,9 @@
                         </legend>
                         <p class="hint" data-i18n="tierHintYear">At least one tier must have picks · each year adds a series and a movies catalog ·
                             rows appear in Stremio in this order</p>
-                        <ol class="order-list" id="iyf-year-order"></ol>
-                        <p class="hint" id="iyf-year-more-label" hidden data-i18n="more">More · tap to add</p>
-                        <div class="chip-grid" id="iyf-year-more"></div>
+                        <ol class="order-list" id="kubb-year-order"></ol>
+                        <p class="hint" id="kubb-year-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="kubb-year-more"></div>
                     </fieldset>
 
                     <fieldset class="config-group" data-tier="quality">
@@ -306,9 +306,9 @@
                         </legend>
                         <p class="hint" data-i18n="tierHintQuality">At least one tier must have picks · each quality adds a series and a movies catalog ·
                             rows appear in Stremio in this order</p>
-                        <ol class="order-list" id="iyf-quality-order"></ol>
-                        <p class="hint" id="iyf-quality-more-label" hidden data-i18n="more">More · tap to add</p>
-                        <div class="chip-grid" id="iyf-quality-more"></div>
+                        <ol class="order-list" id="kubb-quality-order"></ol>
+                        <p class="hint" id="kubb-quality-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="kubb-quality-more"></div>
                     </fieldset>
 
                     <fieldset class="config-group" data-tier="sort">
@@ -322,9 +322,9 @@
                         </legend>
                         <p class="hint" data-i18n="tierHintSort">At least one tier must have picks · sort order of the selected catalogs ·
                             rows appear in Stremio in this order</p>
-                        <ol class="order-list" id="iyf-sort-order"></ol>
-                        <p class="hint" id="iyf-sort-more-label" hidden data-i18n="more">More · tap to add</p>
-                        <div class="chip-grid" id="iyf-sort-more"></div>
+                        <ol class="order-list" id="kubb-sort-order"></ol>
+                        <p class="hint" id="kubb-sort-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="kubb-sort-more"></div>
                     </fieldset>
                 </div>
             </section>
@@ -357,7 +357,7 @@
     <span style="display: none;" id="defaultConfig">{{DEFAULT_CONFIG}}</span>
     <script type="application/json" id="defaultMirrors">{{DEFAULT_MIRRORS}}</script>
     <script type="application/json" id="oleDefaultMirrors">{{OLE_DEFAULT_MIRRORS}}</script>
-    <script type="application/json" id="iyfDefaultMirrors">{{IYF_DEFAULT_MIRRORS}}</script>
+    <script type="application/json" id="kubbDefaultMirrors">{{KUBB_DEFAULT_MIRRORS}}</script>
     <script type="application/json" id="tmdbCredit">{{TMDB_CREDIT}}</script>
     <script src="/js/landing.js?v={{JS_HASH}}"></script>
 </body>

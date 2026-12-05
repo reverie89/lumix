@@ -67,7 +67,9 @@ export function normalize(str: string) {
     .toLowerCase()
     .replace(/(\d+)(st|nd|rd|th)/g, "$1") // fix 2nd season -> 2 season
     .replace(/[\u2018\u2019\u00b4\u201a]/g, "'") // fix quotes
-    .replace(/[^a-z0-9\s']/g, " ") // only character, space and quote
+    // Latin, CJK (Han/kana/hangul), space and quote — titles the providers
+    // list in Chinese must survive normalization or every match is blind
+    .replace(/[^a-z0-9\s'\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g, " ")
     .replace(/\s+/g, " ") // no extra spaces
     .trim();
 }

@@ -43,7 +43,7 @@ export abstract class BaseProvider {
   abstract readonly failover: MirrorFailover;
   // The ContentDetail field carrying this provider's external id — db
   // stream lookups key on `${name}:${externalId}`
-  protected abstract providerIdField: "kisskhId" | "oleId" | "iyfId";
+  protected abstract providerIdField: "kisskhId" | "oleId" | "kubbId";
   /**
    * Opt-in TMDB type verification (see tmdb.verifyType): catalog/search rows
    * drop items whose verified type confidently contradicts the row. Off
@@ -114,8 +114,10 @@ export abstract class BaseProvider {
 
   /**
    * The external stream id for a content: its own id when the content
-   * carries one, else the provider's title search. Null = the search found
-   * nothing. Numeric for kisskh/ole; iyf's alphanumeric key rides the
+   * carries one, else the provider's title search with the shared matcher —
+   * it throws when no row confidently matches the requested title, and
+   * getStreams turns that into no streams (a lookalike row must never
+   * stream). Numeric for kisskh/ole; kubb's alphanumeric key rides the
    * string side.
    */
   protected abstract resolveStreamTarget(

@@ -12,13 +12,14 @@ import { Prefix, UserConfig } from "../utils/config.js";
 import { MirrorFailover } from "../service/mirror-failover.js";
 import ProviderService from "../service/provider/provider-service.js";
 import {
-  IYF_DEFAULT_MIRRORS,
+  KUBB_DEFAULT_MIRRORS,
   MIRROR_FAIL_TTL_MS,
 } from "../utils/constant.js";
-import { IyfDetailError } from "../utils/error.js";
+import { KubbDetailError } from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
+import { matchTitle } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
-import { getIyfQuery } from "./iyf-catalogs.js";
+import { getKubbQuery } from "./kubb-catalogs.js";
 import { ContentDetail } from "./meta.js";
 import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
@@ -29,14 +30,14 @@ import { tmdb, tmdbLanguage } from "./tmdb.js";
  * domain. A pick may name the family root or any of its subdomains — the
  * prefix is stripped so every spelling derives one family.
  */
-export interface IyfFamily {
+export interface KubbFamily {
   api: string;
   rank: string;
   image: string;
   site: string;
 }
 
-export function iyfFamily(mirror: string): IyfFamily | null {
+export function kubbFamily(mirror: string): KubbFamily | null {
   try {
     const url = new URL(mirror);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
@@ -55,21 +56,14 @@ export function iyfFamily(mirror: string): IyfFamily | null {
 }
 
 /**
- * The private-key alphabet the site bundle ships for its fallback signing
- * mode (no cert): vv = md5(pub + "&" + lowercaseDecodedQuery + "&" +
- * privateKey[pub % length]), pub = the client timestamp sent alongside.
- * Recovered from the site bundle; verified against the live API.
+ * The signing cert the site serves with its page as window.pConfig:
+ * vv = md5(publicKey + "&" + lowercaseDecodedQuery + "&" + privateKey[0]),
+ * sent as &vv=<vv>&pub=<publicKey>. If the API answers 用户签名错误 the
+ * page rotated its cert — re-read pConfig from the site HTML.
  */
-export const IYF_PRIVATE_KEYS = [
-  "version001",
-  "vers1on001",
-  "vers1on00i",
-  "bersion001",
-  "vcrsion001",
-  "versi0n001",
-  "versio_001",
-  "version0o1",
-] as const;
+export const KUBB_PUBLIC_KEY =
+  "CJSvDZGuEJSuCYurC3TVKqTVCJOmBZ8nCounCp0kCZ0rNpPYD6LXDp0sCZSoE3GpC6LYDMKsDc8nOJOmCJOtPMKvNsCnOZWtOparD35aPcOvDZbaCJStE34vD64vCJ0nOMKp";
+export const KUBB_PRIVATE_KEY = "SvDZJSvDZGuEJSuCYurC";
 
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");
 
@@ -98,28 +92,19 @@ export function decodeQueryValues(query: string): string {
     .join("&");
 }
 
-/** The `vv`/`pub` pair for a query under a fixed pub — pinned by a
- * live-accepted signature in iyf.test.ts. */
-export function iyfSignature(query: string, pub: string): string {
-  const key = IYF_PRIVATE_KEYS[Number(pub) % IYF_PRIVATE_KEYS.length];
-  const vv = md5(`${pub}&${decodeQueryValues(query).toLowerCase()}&${key}`);
-  return `vv=${vv}&pub=${pub}`;
+/** The `vv`/`pub` pair for a query under the page cert — pinned by a
+ * live-accepted signature in kubb.test.ts. */
+export function kubbSignature(query: string): string {
+  const vv = md5(
+    `${KUBB_PUBLIC_KEY}&${decodeQueryValues(query).toLowerCase()}&${KUBB_PRIVATE_KEY}`,
+  );
+  return `vv=${vv}&pub=${KUBB_PUBLIC_KEY}`;
 }
 
-// Bucket the signature timestamp so identical logical requests share one
-// axiosGet cache entry for the bucket's lifetime instead of busting the url
-// cache on every call (the upstream accepts any self-consistent pub)
-const VV_BUCKET_MS = 10 * 60 * 1000;
-
-function currentSignature(query: string): string {
-  const pub = (Math.floor(Date.now() / VV_BUCKET_MS) * VV_BUCKET_MS).toString();
-  return iyfSignature(query, pub);
-}
-
-// iyf API rows: catalog list, briefsearch hits and the detail info share the
+// kubb API rows: catalog list, briefsearch hits and the detail info share the
 // shape; the alphanumeric `key` is the stable external id (rows carry no
 // numeric id, and detail/episodes/play all accept the key).
-interface IyfItem {
+interface KubbItem {
   key?: string;
   title: string;
   image?: string;
@@ -138,16 +123,16 @@ interface IyfItem {
 }
 interface ListData {
   recordcount?: number;
-  result: IyfItem[] | null;
+  result: KubbItem[] | null;
 }
-interface IyfEpisode {
+interface KubbEpisode {
   id: number;
   key: string;
   name: string;
   isVip: boolean;
 }
 interface PlaylistGroup {
-  playList: IyfEpisode[] | null;
+  playList: KubbEpisode[] | null;
 }
 interface FlvPath {
   isHls: boolean;
@@ -167,44 +152,44 @@ interface ApiResponse<T> {
 const MOVIE_SHELVES = new Set(["电影"]);
 const SERIES_SHELVES = new Set(["电视剧", "综艺", "动漫", "短剧", "纪录片"]);
 
-function isPlayable(item: IyfItem, type: ContentType): boolean {
+function isPlayable(item: KubbItem, type: ContentType): boolean {
   const shelf = item.atypeName ?? "";
   return type === "movie" ? MOVIE_SHELVES.has(shelf) : SERIES_SHELVES.has(shelf);
 }
 
-// Shared mirror memory: every iyf request feeds the same origin metrics.
+// Shared mirror memory: every kubb request feeds the same origin metrics.
 // The last-resort fallback degrades to "" when no family is deployed
-// (IYF_HOSTS unset) — request building fails and the warning says why.
-if (IYF_DEFAULT_MIRRORS.length === 0) {
-  new Logger("IYF").warn("No host families configured | set IYF_HOSTS in .env");
+// (KUBB_HOSTS unset) — request building fails and the warning says why.
+if (KUBB_DEFAULT_MIRRORS.length === 0) {
+  new Logger("KUBB").warn("No host families configured | set KUBB_HOSTS in .env");
 }
-const iyfFailover = new MirrorFailover(
+const kubbFailover = new MirrorFailover(
   MIRROR_FAIL_TTL_MS,
-  IYF_DEFAULT_MIRRORS[0] ?? "",
+  KUBB_DEFAULT_MIRRORS[0] ?? "",
 );
 
-export class IyfScraper extends BaseProvider {
-  readonly defaultMirrors = IYF_DEFAULT_MIRRORS;
-  readonly failover = iyfFailover;
+export class KubbScraper extends BaseProvider {
+  readonly defaultMirrors = KUBB_DEFAULT_MIRRORS;
+  readonly failover = kubbFailover;
   readonly supportedPrefix: Prefix[] = [
     Prefix.IMDB,
     Prefix.TMDB,
-    Prefix.IYF,
+    Prefix.KUBB,
   ];
   private readonly pageSize = 16;
 
-  protected providerIdField = "iyfId" as const;
+  protected providerIdField = "kubbId" as const;
 
   /**
-   * iyf's signed m3u8 carries its playback credential in the query
+   * kubb's signed m3u8 carries its playback credential in the query
    * (vendtime/vhash) — the db replay row must keep the full url.
    */
   protected override dbStreamUrl(url: string): string {
     return url;
   }
 
-  getFamily(config?: UserConfig): IyfFamily | null {
-    return iyfFamily(iyfFailover.select(this.mirrors(config)));
+  getFamily(config?: UserConfig): KubbFamily | null {
+    return kubbFamily(kubbFailover.select(this.mirrors(config)));
   }
 
   imageUrl(path: string | undefined, config?: UserConfig): string {
@@ -228,8 +213,8 @@ export class IyfScraper extends BaseProvider {
       this.logger.warn(`No host family for request | ${path}`);
       return null;
     }
-    const url = `${family.api}${path}?${query}&${currentSignature(query)}`;
-    const payload = await iyfFailover.get<ApiResponse<T>>(url, {
+    const url = `${family.api}${path}?${query}&${kubbSignature(query)}`;
+    const payload = await kubbFailover.get<ApiResponse<T>>(url, {
       headers: {
         ...this.headers,
         Referer: family.site,
@@ -268,7 +253,7 @@ export class IyfScraper extends BaseProvider {
 
   /**
    * Fetch an Explore category (type, region, year, quality or sort). The
-   * catalog name resolves to a single upstream query, see iyf-catalogs.
+   * catalog name resolves to a single upstream query, see kubb-catalogs.
    */
   async getCatalog(
     args: CatalogHandlerArgs,
@@ -276,7 +261,7 @@ export class IyfScraper extends BaseProvider {
   ): Promise<MetaPreview[]> {
     const { id, type, extra } = args;
     const [, , name] = id.split(".");
-    const query = getIyfQuery(name ?? "", type === "movie" ? "movie" : "series");
+    const query = getKubbQuery(name ?? "", type === "movie" ? "movie" : "series");
     if (!query) {
       // Search catalogs resolve through searchCatalog, not here
       return [];
@@ -295,7 +280,7 @@ export class IyfScraper extends BaseProvider {
     const items = (data ?? []).flatMap((group) => group.result ?? []);
     return Promise.all(
       items
-        .filter((item): item is IyfItem & { key: string } => !!item.key)
+        .filter((item): item is KubbItem & { key: string } => !!item.key)
         .map((item) =>
           this.toPreview({ id: item.key }, item.title, type, this.imageUrl(item.image, config)),
         ),
@@ -307,7 +292,7 @@ export class IyfScraper extends BaseProvider {
     type: ContentType,
     config?: UserConfig,
   ): Promise<MetaDetail | null> {
-    const key = content.iyfId ?? content.id;
+    const key = content.kubbId ?? content.id;
     const detail = await this.getDetail(key, config);
     const poster = this.imageUrl(detail.imgPath, config);
     let year = safeYear(detail.post_Year);
@@ -321,13 +306,13 @@ export class IyfScraper extends BaseProvider {
       tmdbLanguage(config),
     );
     const background = tmdbDetail?.background || poster;
-    const metaId = `${Prefix.IYF}:${detail.key}`;
+    const metaId = `${Prefix.KUBB}:${detail.key}`;
     const description = tmdbDetail?.overview || detail.contxt || "";
     ({ year, date } = this.tmdbReleaseDate(year, date, tmdbDetail));
     const episodes = await this.episodesOf(detail, config);
     const season = 1;
     const videos: MetaVideo[] = episodes.map((episode, index) => ({
-      id: `iyf:${detail.key}:${season}:${index + 1}`,
+      id: `kubb:${detail.key}:${season}:${index + 1}`,
       released: date,
       title: detail.title,
       type: type,
@@ -362,25 +347,32 @@ export class IyfScraper extends BaseProvider {
   }
 
   /**
-   * The stream target: the content's iyf video key when present, else a
-   * title search against the rank host.
+   * The stream target: the content's kubb video key when present, else the
+   * row that confidently matches the requested title (FuseError/MatchingError
+   * when none does — a lookalike row must never stream). Both the display
+   * and the original title are searched; upstream rows that merely share
+   * keywords with the query are rejected by the shared matcher.
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
     config: UserConfig,
   ): Promise<string | null> {
-    const { title, type, iyfId } = content;
-    if (iyfId) return iyfId;
-    const searchResult = await this.searchContent(title, type, config);
-    const search = searchResult[0];
-    return search ? search.key : null;
+    const { title, originalTitle, type, year, kubbId } = content;
+    if (kubbId) return kubbId;
+    const rows = await this.searchContent(title, type, config);
+    if (originalTitle && originalTitle !== title) {
+      rows.push(...(await this.searchContent(originalTitle, type, config)));
+    }
+    const unique = [...new Map(rows.map((row) => [row.key, row])).values()];
+    const match = matchTitle(unique, title, year)[0];
+    return match ? match.key : null;
   }
 
   /**
    * Free-tier episodes, in upstream order (isVip entries need a paid
    * account — ignored, mirroring ole's vip-row policy).
    */
-  private async episodesOf(detail: IyfItem, config?: UserConfig) {
+  private async episodesOf(detail: KubbItem, config?: UserConfig) {
     const qs = `cinema=1&vid=${detail.key}&lsk=1&taxis=0&cid=${encodeURIComponent(detail.cid ?? "")}&v=1`;
     const groups = await this.getApi<PlaylistGroup[]>(
       "/v3/video/languagesplaylist",
@@ -426,7 +418,7 @@ export class IyfScraper extends BaseProvider {
   }
 
   /**
-   * iyf hardcodes its subtitles into the video stream — there are no
+   * kubb hardcodes its subtitles into the video stream — there are no
    * external tracks to serve.
    */
   async getSubtitles(
@@ -440,7 +432,7 @@ export class IyfScraper extends BaseProvider {
     title: string,
     type: ContentType,
     config?: UserConfig,
-  ): Promise<(IyfItem & { key: string })[]> {
+  ): Promise<(KubbItem & { key: string })[]> {
     const family = this.getFamily(config);
     if (!family) {
       this.logger.warn("No host family for search");
@@ -449,7 +441,7 @@ export class IyfScraper extends BaseProvider {
     // rankv21's briefsearch carries no signature
     const qs = `cinema=1&tags=${encodeURIComponent(title)}&orderby=4&page=1&size=${this.pageSize}&desc=1&isserial=-1&v=1`;
     this.logger.log(`GET search | ${qs}`);
-    const payload = await iyfFailover.get<ApiResponse<ListData[]>>(
+    const payload = await kubbFailover.get<ApiResponse<ListData[]>>(
       `${family.rank}/v3/list/briefsearch?${qs}`,
       { headers: { ...this.headers, Referer: family.site, Origin: family.site } },
     );
@@ -471,17 +463,17 @@ export class IyfScraper extends BaseProvider {
   public async getDetail(
     key: string,
     config?: UserConfig,
-  ): Promise<IyfItem & { key: string }> {
+  ): Promise<KubbItem & { key: string }> {
     // key lands inside the query: only the site's alphanumeric id alphabet
     // may pass
     if (!/^[A-Za-z0-9]+$/.test(key)) {
-      throw new IyfDetailError(`Invalid iyf key | ${key}`);
+      throw new KubbDetailError(`Invalid kubb key | ${key}`);
     }
     const qs = `cinema=1&device=1&player=CkPlayer&tech=HLS&country=US&lang=cns&v=1&id=${key}`;
     this.logger.log(`GET detail | ${qs}`);
-    const info = await this.getApi<IyfItem[]>("/v3/video/detail", qs, config);
+    const info = await this.getApi<KubbItem[]>("/v3/video/detail", qs, config);
     const detail = info?.[0];
-    if (detail?.key) return detail as IyfItem & { key: string };
-    throw new IyfDetailError(`Not found detail from key | ${key}`);
+    if (detail?.key) return detail as KubbItem & { key: string };
+    throw new KubbDetailError(`Not found detail from key | ${key}`);
   }
 }

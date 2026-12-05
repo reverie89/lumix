@@ -8,7 +8,7 @@ import {
 } from "@stremio-addon/sdk";
 import type {
   ConfigLanguage,
-  IyfSettings,
+  KubbSettings,
   KisskhSettings,
   OleSettings,
   UserConfig,
@@ -23,9 +23,9 @@ import {
   OLE_HIDDEN_CATALOGS,
 } from "../source/ole-catalogs.js";
 import {
-  expandIyfCatalogs,
-  IYF_HIDDEN_CATALOGS,
-} from "../source/iyf-catalogs.js";
+  expandKubbCatalogs,
+  KUBB_HIDDEN_CATALOGS,
+} from "../source/kubb-catalogs.js";
 import {
   MANIFEST_DESCRIPTION_ZH,
   PROVIDER_LABELS,
@@ -63,7 +63,7 @@ const defaultOleSettings: OleSettings = {
   update: [],
 };
 
-const defaultIyfSettings: IyfSettings = {
+const defaultKubbSettings: KubbSettings = {
   mirrors: [],
   order: ["type", "region", "year", "quality", "sort"],
   type: ["TVSeries", "Movies"],
@@ -73,7 +73,7 @@ const defaultIyfSettings: IyfSettings = {
   sort: [],
 };
 
-// kisskh, then 欧乐, then 爱壹帆 — the same shape normalizeConfig produces
+// kisskh, then 欧乐, then 酷播 — the same shape normalizeConfig produces
 // for a decoded config carrying all three providers (hidden search rows
 // close each provider's block).
 export const defaultConfig: UserConfig = {
@@ -81,18 +81,18 @@ export const defaultConfig: UserConfig = {
   providers: {
     kisskh: defaultKisskhSettings,
     ole: defaultOleSettings,
-    iyf: defaultIyfSettings,
+    kubb: defaultKubbSettings,
   },
   catalogs: [
     ...expandKisskhCatalogs(defaultKisskhSettings),
     ...KISSKH_HIDDEN_CATALOGS,
     ...expandOleCatalogs(defaultOleSettings),
     ...OLE_HIDDEN_CATALOGS,
-    ...expandIyfCatalogs(defaultIyfSettings),
-    ...IYF_HIDDEN_CATALOGS,
+    ...expandKubbCatalogs(defaultKubbSettings),
+    ...KUBB_HIDDEN_CATALOGS,
   ],
-  catalog: [Provider.KISSKH, Provider.OLE, Provider.IYF],
-  stream: [Provider.KISSKH, Provider.OLE, Provider.IYF],
+  catalog: [Provider.KISSKH, Provider.OLE, Provider.KUBB],
+  stream: [Provider.KISSKH, Provider.OLE, Provider.KUBB],
 };
 
 // Catalog display name per language: `[L/kisskh] Korean` / `[L/欧乐] 大陆`.
@@ -152,7 +152,7 @@ const baseManifest: Manifest = {
     Prefix.TMDB,
     Prefix.KISSKH,
     Prefix.OLE,
-    Prefix.IYF,
+    Prefix.KUBB,
   ],
   types: ["movie", "series"],
   name: APP_NAME,
@@ -202,7 +202,7 @@ export function buildManifest(config?: UserConfig, origin = "") {
         Prefix.TMDB,
         Prefix.KISSKH,
         Prefix.OLE,
-        Prefix.IYF,
+        Prefix.KUBB,
       ],
     };
     manifest.resources.push(metaResource);

@@ -6,7 +6,7 @@
 export enum Provider {
   KISSKH = "kisskh",
   OLE = "ole",
-  IYF = "iyf",
+  KUBB = "kubb",
 }
 
 export enum Prefix {
@@ -14,7 +14,7 @@ export enum Prefix {
   TMDB = "tmdb",
   KISSKH = "kisskh",
   OLE = "ole",
-  IYF = "iyf",
+  KUBB = "kubb",
 }
 
 // Catalog ids (and the meta/stream ids built from them) carry their provider
@@ -45,7 +45,7 @@ export interface OleSettings {
   update: string[];
 }
 
-export interface IyfSettings {
+export interface KubbSettings {
   mirrors: string[];
   // Tier order (the page's tier-group order); canonical when absent
   order?: readonly string[];
@@ -57,7 +57,7 @@ export interface IyfSettings {
 }
 
 // One entry per provider tab on the config page
-export type ProviderSettings = KisskhSettings | OleSettings | IyfSettings;
+export type ProviderSettings = KisskhSettings | OleSettings | KubbSettings;
 
 // Page + Stremio display language, picked on the config page before the
 // provider tabs. Legacy configs predate the field and read as "en".

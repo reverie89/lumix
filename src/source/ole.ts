@@ -17,6 +17,7 @@ import {
 } from "../utils/constant.js";
 import { OleDetailError } from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
+import { matchTitle } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
 import { getOleQuery } from "./ole-catalogs.js";
 import { ContentDetail } from "./meta.js";
@@ -296,18 +297,28 @@ export class OleScraper extends BaseProvider {
 
   /**
    * The stream target: the content's ole vod id when present (and
-   * numeric), else a title search against the API host.
+   * numeric), else the row that confidently matches the requested title
+   * (FuseError/MatchingError when none does — a lookalike row must never
+   * stream). Both the display and the original title are searched.
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
     config: UserConfig,
   ): Promise<number | null> {
-    const { title, type, oleId } = content;
+    const { title, originalTitle, type, year, oleId } = content;
     const extId = parseInt(oleId ?? "0");
     if (extId) return extId;
-    const searchResult = await this.searchContent(title, type, config);
-    const search = searchResult[0];
-    return search ? search.id : null;
+    const rows = await this.searchContent(title, type, config);
+    if (originalTitle && originalTitle !== title) {
+      rows.push(...(await this.searchContent(originalTitle, type, config)));
+    }
+    // ole rows carry their display title in `name`; the shared matcher
+    // reads `title`
+    const unique = [
+      ...new Map(rows.map((row) => [row.id, { ...row, title: row.name }])).values(),
+    ];
+    const match = matchTitle(unique, title, year)[0];
+    return match ? match.id : null;
   }
 
   /**

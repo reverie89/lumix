@@ -20,7 +20,7 @@ live in the root [AGENTS.md](../AGENTS.md).
 ## The config path
 
 1. `public/js/landing.js` collects the form into
-   `{ language, order, providers: { kisskh: { mirrors, order, type, region, status, update }, ole: { mirrors, order, type, region, update }, iyf: { mirrors, order, type, region, year, quality, sort } } }`,
+   `{ language, order, providers: { kisskh: { mirrors, order, type, region, status, update }, ole: { mirrors, order, type, region, update }, kubb: { mirrors, order, type, region, year, quality, sort } } }`,
    base64url-encodes it and shows `/{configBase64}/manifest.json`.
 2. `decodeConfig` (`src/api/router/stremio.ts`) decodes and **normalizes**:
    mirrors, tier picks (`__all__` expands), both `order` fields (unknowns
@@ -38,11 +38,11 @@ live in the root [AGENTS.md](../AGENTS.md).
 ## Provider catalogs are the single sources of truth
 
 `src/source/kisskh-catalogs.ts`, `src/source/ole-catalogs.ts` and
-`src/source/iyf-catalogs.ts` are the single sources of truth for their
+`src/source/kubb-catalogs.ts` are the single sources of truth for their
 provider's categories: tier option lists, the canonical tier order
 (`*_TIER_ORDER`), `expand*Catalogs` (tier picks → catalog ids) and
 `get*Query` (catalog name → upstream API query). Option names are shared
-where the concept is shared (Korean, TVSeries, Update…; iyf's Popular/Score
+where the concept is shared (Korean, TVSeries, Update…; kubb's Popular/Score
 reuse ole's update names, while its Latest is add-time ordering — a
 different concept from ole's Last Update, so it keeps its own name); each
 catalogs file maps the names to its own upstream API values. A category
@@ -52,7 +52,7 @@ change touches the catalogs file, the `TIER_OPTIONS` table in
 The `*-catalogs.test.ts` files pin the row-expansion rules.
 
 Tier picks default to the explicit sets in `src/lib/manifest.ts`
-`defaultKisskhSettings` / `defaultOleSettings` / `defaultIyfSettings` (the
+`defaultKisskhSettings` / `defaultOleSettings` / `defaultKubbSettings` (the
 unconfigured manifest, a fresh page and a re-added provider all start from
 them); `__all__` remains a valid pick that the normalizers expand
 server-side to every option of the tier.
@@ -67,29 +67,29 @@ catalog/search rows drop items whose verdict contradicts the row
 (unverifiable titles — TMDB off, no confident match — keep the
 episode-count guess, so TMDB-off behavior is unchanged), and the verdict
 also steers which surface enrichment searches. `BaseProvider.verifyTypes`
-defaults off; ole/iyf rows are already type-filtered upstream.
+defaults off; ole/kubb rows are already type-filtered upstream.
 
 ## Hosts and subtitles
 
 `isKisskhHost` (`src/utils/format.ts`, second-level label rule) classifies
 hosts for the axios client selection (`src/utils/axios.ts`: kisskh-domain
-mirrors get the no-redirect client; ole and iyf hosts use the default
+mirrors get the no-redirect client; ole and kubb hosts use the default
 client) — it does not validate user mirrors (`isMirrorUrl`, same file: a
 mirror is any http(s) URL). Subtitles are separate:
 `isSubtitleSourceHost` (`kisskh-catalogs.ts`) owns the static `/subtitle`
 allowlist, its tests pin the tricky cases (`cdnvideo11.shop.evil.com` must
 not pass), and other-host origins are admitted at runtime via the
-seen-subtitle-origin registry in `kisskh.ts`. ole and iyf serve no subtitle
+seen-subtitle-origin registry in `kisskh.ts`. ole and kubb serve no subtitle
 files (subs are hardcoded into the stream upstream) — their `getSubtitles`
 return `[]`.
 
 ## Mirrors
 
 kisskh has no single canonical domain; ole's picks are its API hosts (not
-web mirrors); an iyf pick names a host family root or one of its subdomains
-— `iyfFamily` in `src/source/iyf.ts` derives the
+web mirrors); a kubb pick names a host family root or one of its subdomains
+— `kubbFamily` in `src/source/kubb.ts` derives the
 m10./rankv21./static./www. spellings. Mirror defaults are a deployment
-setting: `KISSKH_MIRRORS` / `OLE_HOSTS` / `IYF_HOSTS` in env, filtered
+setting: `KISSKH_MIRRORS` / `OLE_HOSTS` / `KUBB_HOSTS` in env, filtered
 through `isMirrorUrl` into the `*_DEFAULT_MIRRORS` of
 `src/utils/constant.ts` and injected into the config page by `public.ts`;
 an empty env means no default mirrors. The page and `normalizeConfig`

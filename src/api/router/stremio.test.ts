@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { Provider } from "../../utils/config.js";
 import { defaultConfig } from "../../lib/manifest.js";
 import {
-  IYF_DEFAULT_MIRRORS,
+  KUBB_DEFAULT_MIRRORS,
   KISSKH_DEFAULT_MIRRORS,
   OLE_DEFAULT_MIRRORS,
 } from "../../utils/constant.js";
 import {
-  IYF_HIDDEN_CATALOGS,
-} from "../../source/iyf-catalogs.js";
+  KUBB_HIDDEN_CATALOGS,
+} from "../../source/kubb-catalogs.js";
 import {
   OLE_HIDDEN_CATALOGS,
 } from "../../source/ole-catalogs.js";
@@ -219,18 +219,18 @@ describe("decodeConfig", () => {
     expect(fallback.catalog).toEqual([
       Provider.KISSKH,
       Provider.OLE,
-      Provider.IYF,
+      Provider.KUBB,
     ]);
     expect(fallback.catalogs.length).toBeGreaterThan(0);
     // Valid JSON of the wrong shape falls back to the default catalogs
     const wrongShape = decodeConfig(encode("just a string"));
     expect(wrongShape.providers.kisskh).toBeDefined();
     expect(wrongShape.providers.ole).toBeDefined();
-    expect(wrongShape.providers.iyf).toBeDefined();
+    expect(wrongShape.providers.kubb).toBeDefined();
     expect(wrongShape.catalog).toEqual([
       Provider.KISSKH,
       Provider.OLE,
-      Provider.IYF,
+      Provider.KUBB,
     ]);
     // Deeply nested JSON that crashes JSON.parse is caught like any other
     let deep: Record<string, unknown> = { value: 1 };
@@ -247,7 +247,7 @@ describe("decodeConfig", () => {
     // injects them into the page), so the link and the constants cannot drift.
     const savedLink = {
       language: "en",
-      order: ["kisskh", "ole", "iyf"],
+      order: ["kisskh", "ole", "kubb"],
       providers: {
         kisskh: {
           mirrors: KISSKH_DEFAULT_MIRRORS,
@@ -264,8 +264,8 @@ describe("decodeConfig", () => {
           region: ["Chinese", "Hongkong", "US"],
           update: [],
         },
-        iyf: {
-          mirrors: IYF_DEFAULT_MIRRORS,
+        kubb: {
+          mirrors: KUBB_DEFAULT_MIRRORS,
           order: ["type", "region", "year", "quality", "sort"],
           type: ["TVSeries", "Movies"],
           region: ["Chinese", "Hongkong"],
@@ -289,9 +289,9 @@ describe("decodeConfig", () => {
       ...defaultConfig.providers.ole,
       mirrors: OLE_DEFAULT_MIRRORS,
     });
-    expect(config.providers.iyf).toEqual({
-      ...defaultConfig.providers.iyf,
-      mirrors: IYF_DEFAULT_MIRRORS,
+    expect(config.providers.kubb).toEqual({
+      ...defaultConfig.providers.kubb,
+      mirrors: KUBB_DEFAULT_MIRRORS,
     });
   });
 
@@ -316,13 +316,13 @@ describe("decodeConfig", () => {
     expect(config.stream).toEqual([Provider.KISSKH]);
   });
 
-  it("normalizes iyf tiers and appends the hidden search rows", () => {
+  it("normalizes kubb tiers and appends the hidden search rows", () => {
     const config = decodeConfig(
       encode({
-        order: ["iyf"],
+        order: ["kubb"],
         providers: {
-          iyf: {
-            mirrors: ["https://iyf.test"],
+          kubb: {
+            mirrors: ["https://kubb.test"],
             type: ["TVSeries", "Bogus"],
             region: ["Chinese", "Atlantis"],
             year: ["ThisYear"],
@@ -332,8 +332,8 @@ describe("decodeConfig", () => {
         },
       }),
     );
-    expect(config.providers.iyf).toEqual({
-      mirrors: ["https://iyf.test"],
+    expect(config.providers.kubb).toEqual({
+      mirrors: ["https://kubb.test"],
       order: ["type", "region", "year", "quality", "sort"],
       type: ["TVSeries"],
       region: ["Chinese"],
@@ -341,16 +341,16 @@ describe("decodeConfig", () => {
       quality: [],
       sort: ["Popular"],
     });
-    expect(config.catalog).toEqual([Provider.IYF]);
+    expect(config.catalog).toEqual([Provider.KUBB]);
     expect(config.catalogs).toEqual([
-      "iyf.series.TVSeries",
-      "iyf.series.Chinese",
-      "iyf.movie.Chinese",
-      "iyf.series.ThisYear",
-      "iyf.movie.ThisYear",
-      "iyf.series.Popular",
-      "iyf.movie.Popular",
-      ...IYF_HIDDEN_CATALOGS,
+      "kubb.series.TVSeries",
+      "kubb.series.Chinese",
+      "kubb.movie.Chinese",
+      "kubb.series.ThisYear",
+      "kubb.movie.ThisYear",
+      "kubb.series.Popular",
+      "kubb.movie.Popular",
+      ...KUBB_HIDDEN_CATALOGS,
     ]);
   });
 

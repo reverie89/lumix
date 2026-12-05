@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
-  IyfSettings,
+  KubbSettings,
   KisskhSettings,
   OleSettings,
   UserConfig,
@@ -9,7 +9,7 @@ import { buildManifest, defaultConfig } from "./manifest.js";
 import { Provider } from "../utils/config.js";
 import { KISSKH_HIDDEN_CATALOGS, normalizeKisskhTiers } from "../source/kisskh-catalogs.js";
 import { OLE_HIDDEN_CATALOGS, normalizeOleTiers } from "../source/ole-catalogs.js";
-import { IYF_HIDDEN_CATALOGS, normalizeIyfTiers } from "../source/iyf-catalogs.js";
+import { KUBB_HIDDEN_CATALOGS, normalizeKubbTiers } from "../source/kubb-catalogs.js";
 import {
   MANIFEST_DESCRIPTION_ZH,
   PROVIDER_LABELS,
@@ -36,13 +36,13 @@ describe("buildManifest name", () => {
 
   it("lists the selected providers after the app name", () => {
     expect(buildManifest(only("kisskh")).name).toBe("lumix / kisskh");
-    expect(buildManifest(only("kisskh", "iyf")).name).toBe(
-      "lumix / kisskh | 爱壹帆",
+    expect(buildManifest(only("kisskh", "kubb")).name).toBe(
+      "lumix / kisskh | 酷播",
     );
   });
 
   it("lists every provider in the default manifest", () => {
-    expect(buildManifest().name).toBe("lumix / kisskh | 欧乐 | 爱壹帆");
+    expect(buildManifest().name).toBe("lumix / kisskh | 欧乐 | 酷播");
   });
 });
 
@@ -66,33 +66,33 @@ describe("defaultConfig", () => {
     expect(ole.update).toEqual([]);
   });
 
-  it("pins the default iyf tiers — enabled alongside kisskh and ole", () => {
-    const iyf = defaultConfig.providers.iyf as IyfSettings;
-    expect(iyf.order).toEqual(["type", "region", "year", "quality", "sort"]);
-    expect(iyf.type).toEqual(["TVSeries", "Movies"]);
-    expect(iyf.region).toEqual(["Chinese", "Hongkong"]);
+  it("pins the default kubb tiers — enabled alongside kisskh and ole", () => {
+    const kubb = defaultConfig.providers.kubb as KubbSettings;
+    expect(kubb.order).toEqual(["type", "region", "year", "quality", "sort"]);
+    expect(kubb.type).toEqual(["TVSeries", "Movies"]);
+    expect(kubb.region).toEqual(["Chinese", "Hongkong"]);
     // year/quality/sort default to none — no bucket or ranking rows
-    expect(iyf.year).toEqual([]);
-    expect(iyf.quality).toEqual([]);
-    expect(iyf.sort).toEqual([]);
+    expect(kubb.year).toEqual([]);
+    expect(kubb.quality).toEqual([]);
+    expect(kubb.sort).toEqual([]);
     // Third in line after kisskh and 欧乐: the unconfigured manifest and
     // default traffic scrape it too
     expect(defaultConfig.catalog).toEqual([
       Provider.KISSKH,
       Provider.OLE,
-      Provider.IYF,
+      Provider.KUBB,
     ]);
     expect(defaultConfig.stream).toEqual([
       Provider.KISSKH,
       Provider.OLE,
-      Provider.IYF,
+      Provider.KUBB,
     ]);
     expect(
-      defaultConfig.catalogs.some((id) => id.startsWith("iyf.")),
+      defaultConfig.catalogs.some((id) => id.startsWith("kubb.")),
     ).toBe(true);
   });
 
-  it("expands the default tiers with no status or year rows, update rows first, kisskh then ole then iyf", () => {
+  it("expands the default tiers with no status or year rows, update rows first, kisskh then ole then kubb", () => {
     expect(defaultConfig.catalogs).toEqual([
       "kisskh.series.Last Update",
       "kisskh.movie.Last Update",
@@ -116,13 +116,13 @@ describe("defaultConfig", () => {
       "ole.series.US",
       "ole.movie.US",
       ...OLE_HIDDEN_CATALOGS,
-      "iyf.series.TVSeries",
-      "iyf.movie.Movies",
-      "iyf.series.Chinese",
-      "iyf.movie.Chinese",
-      "iyf.series.Hongkong",
-      "iyf.movie.Hongkong",
-      ...IYF_HIDDEN_CATALOGS,
+      "kubb.series.TVSeries",
+      "kubb.movie.Movies",
+      "kubb.series.Chinese",
+      "kubb.movie.Chinese",
+      "kubb.series.Hongkong",
+      "kubb.movie.Hongkong",
+      ...KUBB_HIDDEN_CATALOGS,
     ]);
   });
 
@@ -180,7 +180,7 @@ describe("buildManifest language", () => {
       region: ["__all__"],
       update: ["__all__"],
     });
-    const iyf = normalizeIyfTiers({
+    const kubb = normalizeKubbTiers({
       type: ["__all__"],
       region: ["__all__"],
       year: ["__all__"],
@@ -197,11 +197,11 @@ describe("buildManifest language", () => {
       ...ole.type,
       ...ole.region,
       ...ole.update,
-      ...iyf.type,
-      ...iyf.region,
-      ...iyf.year,
-      ...iyf.quality,
-      ...iyf.sort,
+      ...kubb.type,
+      ...kubb.region,
+      ...kubb.year,
+      ...kubb.quality,
+      ...kubb.sort,
       // hidden search catalogs get manifest names too
       "Search",
     ]);
@@ -209,7 +209,7 @@ describe("buildManifest language", () => {
     for (const option of options) {
       expect(TIER_LABELS_ZH[option], `missing zh label for ${option}`).toBeTruthy();
     }
-    for (const provider of [Provider.KISSKH, Provider.OLE, Provider.IYF]) {
+    for (const provider of [Provider.KISSKH, Provider.OLE, Provider.KUBB]) {
       expect(PROVIDER_LABELS[provider], `missing label for ${provider}`).toBeTruthy();
     }
   });
