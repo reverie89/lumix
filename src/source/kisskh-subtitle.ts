@@ -9,71 +9,91 @@ import { getProxyUrl } from "../utils/proxy/proxy.js";
 
 const logger = new Logger("SUB");
 
-interface DecryptionKeys {
-  [key: string]: {
-    key: Buffer;
-    iv: Buffer;
-  };
+interface DecryptionKey {
+  key: Buffer;
+  iv: Buffer;
 }
 
-const DECRYPT_KEYS: DecryptionKeys = {
-  txt: {
+// kisskh rotates the suffix on its encrypted subtitle files, so keys are
+// matched against the payload content rather than the URL extension.
+const DECRYPT_KEYS: DecryptionKey[] = [
+  {
     key: Buffer.from("8056483646328763"),
     iv: Buffer.from("6852612370185273"),
   },
-  txt1: {
+  {
     key: Buffer.from("AmSmZVcH93UQUezi"),
     iv: Buffer.from("ReBKWW8cqdjPEnF6"),
   },
-  default: {
+  {
     key: Buffer.from("sWODXX04QRTkHdlZ"),
     iv: Buffer.from("8pwhapJeC4hrS9hO"),
   },
-};
-function isEncrypted(line: string) {
-  return /^[A-Za-z0-9+/]+={0,2}$/.test(line.trim()) && line.length > 4;
+];
+
+const BASE64_LINE = /^[A-Za-z0-9+/]+={0,2}$/;
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+
+/**
+ * Encrypted cue lines are AES-128-CBC ciphertext in base64: a strict
+ * base64 string decoding to at least one full 16-byte block. Plain subtitle
+ * text rarely matches, and never across a whole file.
+ */
+function isEncryptedLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (trimmed.length < 24 || trimmed.length % 4 !== 0) return false;
+  if (!BASE64_LINE.test(trimmed)) return false;
+  const bytes = Buffer.from(trimmed, "base64");
+  return bytes.length >= 16 && bytes.length % 16 === 0;
 }
 
-function decrypt(data: string, key: Buffer, iv: Buffer): string {
+function decryptLine(line: string, { key, iv }: DecryptionKey): string | null {
+  try {
+    const decipher = crypto.createDecipheriv("aes-128-cbc", key, iv);
+    let decrypted = decipher.update(line.trim(), "base64", "utf8");
+    decrypted += decipher.final("utf8");
+    if (decrypted.includes("\uFFFD") || CONTROL_CHARS.test(decrypted)) {
+      return null;
+    }
+    return decrypted;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decrypt a kisskh subtitle payload when its cue lines are encrypted. The
+ * key is chosen by trying every known key against all encrypted lines; a
+ * wrong key fails padding or yields invalid text. Unencrypted payloads are
+ * returned untouched.
+ */
+export function decryptSubtitle(data: string): string {
   const normalizedData = data
     .replace(/\\n/g, "\n")
     .replace(/\\r/g, "\r")
     .replace(/^"|"$/g, "");
   const lines = normalizedData.split(/\r?\n/);
-  const decryptedLines = lines
+  const encryptedLines = lines.filter(isEncryptedLine);
+  if (encryptedLines.length === 0) {
+    return data;
+  }
+
+  const matchedKey = DECRYPT_KEYS.find((candidate) =>
+    encryptedLines.every((line) => decryptLine(line, candidate) !== null),
+  );
+  if (!matchedKey) {
+    logger.warn(
+      `No matching subtitle key for ${encryptedLines.length} encrypted lines`,
+    );
+    return data;
+  }
+
+  return lines
     .map((line) => {
-      if (isEncrypted(line)) {
-        try {
-          const decipher = crypto.createDecipheriv("aes-128-cbc", key, iv);
-          let decryptedLine = decipher.update(line, "base64", "utf8");
-          decryptedLine += decipher.final("utf8");
-          return decryptedLine;
-        } catch (error) {
-          logger.warn(`Fail to decrypt | ${line}`);
-          return line;
-        }
-      }
-      return line;
+      if (!isEncryptedLine(line)) return line;
+      return decryptLine(line, matchedKey) ?? line;
     })
     .join("\n");
-  return decryptedLines;
-}
-
-function getKeyForFormat(format: string): { key: Buffer; iv: Buffer } {
-  return (DECRYPT_KEYS[format] || DECRYPT_KEYS.default) as {
-    key: Buffer;
-    iv: Buffer;
-  };
-}
-
-function detectFormat(url: string): string {
-  const lowerUrl = url.split("?")[0]?.toLowerCase() || url.toLowerCase();
-  if (lowerUrl.endsWith(".txt1")) {
-    return "txt1";
-  } else if (lowerUrl.endsWith(".txt")) {
-    return "txt";
-  }
-  return "default";
 }
 
 // SRT timestamps separate milliseconds with a comma; WebVTT requires a dot
@@ -100,7 +120,7 @@ const vttInFlight = new Map<string, Promise<string | null>>();
 
 /**
  * Fetch a subtitle from its source URL and return it as WebVTT, decrypted
- * first when it is one of kisskh's encrypted .txt payloads. Results are
+ * first when its cue lines are kisskh-encrypted ciphertext. Results are
  * cached and concurrent callers share one upstream fetch.
  */
 export async function getSubtitleVtt(
@@ -129,12 +149,7 @@ export async function getSubtitleVtt(
         );
       }
       if (!subtitleData) return null;
-      const format = detectFormat(subtitleUrl);
-      let text = subtitleData;
-      if (format !== "default") {
-        const { key, iv } = getKeyForFormat(format);
-        text = decrypt(subtitleData, key, iv);
-      }
+      const text = decryptSubtitle(subtitleData);
       logger.log(`Subtitle → VTT | ${subtitleUrl}`);
       const vtt = srtToVtt(text);
       cache.set(vttKey, vtt, VTT_CACHE_TTL_MS, vtt.length * 2);
