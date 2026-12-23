@@ -7,7 +7,7 @@ import {
 
 // One row per logged HTTP request — the visit log behind the internal
 // visits dashboard. Only pseudonymous hashes are stored, never raw IPs,
-// URLs or config payloads (docs/ARCHITECTURE.md, "Visit log and internal
+// URLs or config payloads (docs/agents/operations/overview.md, "Visit log and internal
 // dashboard").
 export const visit = sqliteTable(
   "visit",
