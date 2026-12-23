@@ -10,16 +10,16 @@ the env file; without it the providers' own data is used).
 
 # How to use
 
-The default config serves the providers' catalogs and streams; the config
-page's provider list removes or reorders them. The config
-page opens in English — pick 中文
-at the top to use it (and your Stremio catalogs) in Chinese.
+- The default config serves every provider's catalogs and streams.
+- On the config page you can remove or reorder catalog providers and pick
+  their Explore categories.
+- Switch the page and your Stremio catalogs to Chinese with **中文** at the top.
 
 ## Directly from the website
 
-1. Visit your deployment's landing page (a local server serves it at
+1. Open your deployment's landing page (a local server uses
    [http://localhost:55913](http://localhost:55913)).
-2. Configure mirrors and Explore categories.
+2. Choose providers and Explore categories.
 3. Install with your preferred method.
 
 # Self-host / Development
@@ -128,17 +128,16 @@ docker run -d \
   ghcr.io/reverie89/lumix:latest
 ```
 
-Every env var is optional; `TMDB_API_KEY` enables TMDB artwork/description
-enrichment and can be left empty.
-The other values are optional with the default value written after | e.g. default `MIN_MATCHING_SCORE` is 75.
-The public server always listens on port 55913; the database lives at
-`./data/lumix.db` (volume-mount `/app/data` in Docker to persist it).
-Setting `INTERNAL_PORT` opens a second listener for the operator-only
-visits dashboard and enables the visit log behind it — never publish that
-port publicly; in Docker map it from the host loopback
-(`-p 127.0.0.1:55914:55914`, with `INTERNAL_HOST=0.0.0.0` in the container)
-or reach a remote host over an SSH tunnel instead.
-Example [env file](.env.example)
+- All env vars are optional; the `|` comment shows the default. Set
+  `TMDB_API_KEY` for TMDB artwork and descriptions.
+- Provider source addresses are set with `KISSKH_MIRRORS`, `OLE_HOSTS` and
+  `KUBB_HOSTS`; see the compose example above.
+- The public port is always `55913`; data lives at `./data/lumix.db` (mount
+  `/app/data` in Docker).
+- `INTERNAL_PORT` enables the private visit log and dashboard. Never expose
+  it publicly — bind it to loopback (`-p 127.0.0.1:55914:55914` with
+  `INTERNAL_HOST=0.0.0.0`) or tunnel over SSH.
+- See [`.env.example`](.env.example) for every setting.
 
 ## Development
 
