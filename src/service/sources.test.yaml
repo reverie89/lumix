@@ -1,0 +1,13 @@
+providers:
+  kisskh:
+    label: A
+    mirrors:
+      - https://kisskh.test
+  ole:
+    label: A
+    mirrors:
+      - https://ole.test
+  kubb:
+    label: A
+    mirrors:
+      - https://kubb.test

@@ -9,6 +9,7 @@ import {
 import { uuidv7 } from "uuidv7";
 import ProviderService from "../service/provider/provider-service.js";
 import { MirrorFailover } from "../service/mirror-failover.js";
+import { providerSourceUrls } from "../service/source-resolver.js";
 import StreamService from "../service/resource/stream-service.js";
 import { cache, TTL_MS } from "../utils/cache.js";
 import {
@@ -37,9 +38,8 @@ export abstract class BaseProvider {
   readonly displayName: string;
   name: Provider;
   abstract supportedPrefix: Prefix[];
-  // Every provider fronts a configurable mirror list; its failover instance
-  // owns the origin-keyed success/fail memory
-  abstract readonly defaultMirrors: string[];
+  // Deployment sources are the only upstream bases; failover owns the
+  // origin-keyed success/fail memory shared across requests.
   abstract readonly failover: MirrorFailover;
   // The ContentDetail field carrying this provider's external id — db
   // stream lookups key on `${name}:${externalId}`
@@ -58,12 +58,31 @@ export abstract class BaseProvider {
   }
 
   /**
-   * Mirror candidates for a request: the user's picked mirrors when set,
-   * otherwise the built-in defaults.
+   * Best-effort read across this provider's deployment sources: invoke run
+   * on each configured source in order and return the first non-null result.
+   * Failed sources are skipped; rate limits propagate once every source has
+   * been tried. Null means every source failed or had no data — callers keep
+   * their existing error/empty-result behavior.
    */
-  mirrors(config?: UserConfig): string[] {
-    const mirrors = config?.providers?.[this.name]?.mirrors;
-    return mirrors && mirrors.length > 0 ? mirrors : this.defaultMirrors;
+  protected async trySources<T>(
+    run: (source: string) => Promise<T | null>,
+    sources: string[] = providerSourceUrls(this.name),
+  ): Promise<T | null> {
+    let rateLimitError: unknown = null;
+    for (const source of sources) {
+      try {
+        const result = await run(source);
+        if (result != null) return result;
+      } catch (error) {
+        if (error instanceof RateLimitError) {
+          rateLimitError = error;
+          continue;
+        }
+        handleError(error, this.logger, `Source failed | ${this.name}`);
+      }
+    }
+    if (rateLimitError) throw rateLimitError;
+    return null;
   }
 
   /**

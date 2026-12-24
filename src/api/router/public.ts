@@ -2,25 +2,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { defaultConfig } from "../../lib/manifest.js";
 import { ENV } from "../../utils/env.js";
-import {
-  KUBB_DEFAULT_MIRRORS,
-  KISSKH_DEFAULT_MIRRORS,
-  OLE_DEFAULT_MIRRORS,
-} from "../../utils/constant.js";
+import { getSourcesStatus } from "../../service/source-resolver.js";
 import { APP_VERSION } from "../../utils/version.js";
 import { assetHash, renderTemplate } from "./template.js";
 
 const publicRouter = new Hono();
-
-// Placeholder host for the config page's mirror input — derived from
-// the default so it can't drift when the default host rotates (an empty
-// list degrades to an empty placeholder; new URL("") would throw)
-const oleHost = OLE_DEFAULT_MIRRORS[0]
-  ? new URL(OLE_DEFAULT_MIRRORS[0]).hostname
-  : "";
-const kubbHost = KUBB_DEFAULT_MIRRORS[0]
-  ? new URL(KUBB_DEFAULT_MIRRORS[0]).hostname
-  : "";
 
 // Serve custom landing page at root
 let cachedLandingHtml: string | null = null;
@@ -29,12 +15,7 @@ const getLandingPage = () => {
   const html = renderTemplate("landing.html", {
     VERSION: APP_VERSION,
     DEFAULT_CONFIG: JSON.stringify(defaultConfig),
-    DEFAULT_MIRRORS: JSON.stringify(KISSKH_DEFAULT_MIRRORS),
-    OLE_DEFAULT_MIRRORS: JSON.stringify(OLE_DEFAULT_MIRRORS),
-    KUBB_DEFAULT_MIRRORS: JSON.stringify(KUBB_DEFAULT_MIRRORS),
-    // The mirror input's placeholder tracks the default host (see oleHost)
-    OLE_HOST: oleHost,
-    KUBB_HOST: kubbHost,
+    SOURCES_STATUS: JSON.stringify(getSourcesStatus()),
     // The tagline only credits TMDB on deployments that actually enrich with
     // it; both languages' credit text ships as one payload the page appends
     // to its (localized) tagline

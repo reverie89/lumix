@@ -64,7 +64,7 @@ function copyUrl() {
 }
 
 // UTF-8-safe, URL-safe base64: btoa alone throws on non-Latin-1 characters
-// (a custom mirror path can carry them), and standard base64's "+" and "/"
+// (Chinese tier names can carry them), and standard base64's "+" and "/"
 // would split the manifest path into extra segments — the server decodes
 // base64url, so emit that instead
 function encodeConfig(configJson) {
@@ -98,18 +98,18 @@ const STRINGS = {
     provider: "Provider",
     providerOrderHint:
       "Sections below follow this order — it's the catalog order in Stremio",
+    sourcesWarningTitle: "Source configuration problem",
+    sourcesMissing:
+      "The source configuration file is missing. Fix it and restart the server; catalogs and streams will stay empty until then.",
+    sourcesUnreadable:
+      "The source configuration file cannot be read. Check its permissions and restart the server.",
+    sourcesInvalidYaml: (line, column) =>
+      `The source configuration file has invalid YAML at line ${line}, column ${column}. Fix it and restart the server.`,
+    sourcesInvalidSchema: (paths) =>
+      `The source configuration file has invalid fields: ${paths}. Fix it and restart the server.`,
+    sourcesProviders: (providers) =>
+      `No usable sources are configured for: ${providers}. Those providers will return no catalogs or streams until the file is fixed and the server restarted.`,
     addProvider: "Add provider · tap to add",
-    mirrors: "Mirrors",
-    apiHosts: "API hosts",
-    mirrorsHint:
-      "At least one required · tried top to bottom · failed mirrors are retried after 10 min",
-    hostsHint:
-      "At least one required · tried top to bottom · failed hosts are retried after 10 min",
-    moreMirrors: "More mirrors · tap to add as a fallback",
-    moreHosts: "More hosts · tap to add as a fallback",
-    more: "More · tap to add",
-    paste: "Paste",
-    add: "Add",
     type: "Type",
     region: "Region",
     status: "Status",
@@ -134,15 +134,12 @@ const STRINGS = {
     copied: "Copied",
     copyUnavailable: "Copy unavailable — use an Install button",
     noClipboard: "No clipboard access",
-    invalidMirror: "Not a valid mirror host",
-    mirrorExists: "Mirror already added",
     enableOne: "Add at least one provider",
+    more: "More · tap to add",
     all: "All",
     allAria: "Add every remaining option",
     clear: "Clear",
     clearAria: "Clear every picked option",
-    mirrorInputAria: "Add a custom mirror URL",
-    hostInputAria: "Add a custom API host URL",
     moveUpType: "Move the Type group up",
     moveDownType: "Move the Type group down",
     moveUpRegion: "Move the Region group up",
@@ -158,7 +155,6 @@ const STRINGS = {
     moveUp: (label) => `Move ${label} up`,
     moveDown: (label) => `Move ${label} down`,
     remove: (label) => `Remove ${label}`,
-    addFallback: (url) => `Add ${url} as a fallback mirror`,
     addOption: (label) => `Add ${label}`,
   },
   zh: {
@@ -167,18 +163,18 @@ const STRINGS = {
     languageHint: "应用于本页面及 Stremio 中的目录",
     provider: "内容源",
     providerOrderHint: "下方分区按此顺序排列 — 也是 Stremio 中的目录顺序",
+    sourcesWarningTitle: "源配置问题",
+    sourcesMissing:
+      "缺少源配置文件。请修复后重启服务器；在此之前目录与播放源将为空。",
+    sourcesUnreadable:
+      "无法读取源配置文件。请检查权限并重启服务器。",
+    sourcesInvalidYaml: (line, column) =>
+      `源配置文件的 YAML 无效（第 ${line} 行，第 ${column} 列）。请修复后重启服务器。`,
+    sourcesInvalidSchema: (paths) =>
+      `源配置文件包含无效字段：${paths}。请修复后重启服务器。`,
+    sourcesProviders: (providers) =>
+      `以下内容源没有可用来源：${providers}。修复文件并重启服务器前，这些内容源不会返回目录或播放源。`,
     addProvider: "添加内容源 · 点按添加",
-    mirrors: "镜像",
-    apiHosts: "API 域名",
-    mirrorsHint:
-      "至少填写一个 · 从上到下依次尝试 · 失败的镜像 10 分钟后自动重试",
-    hostsHint:
-      "至少填写一个 · 从上到下依次尝试 · 失败的域名 10 分钟后自动重试",
-    moreMirrors: "更多镜像 · 点按添加为备用",
-    moreHosts: "更多域名 · 点按添加为备用",
-    more: "更多 · 点按添加",
-    paste: "粘贴",
-    add: "添加",
     type: "类型",
     region: "地区",
     status: "状态",
@@ -203,15 +199,12 @@ const STRINGS = {
     copied: "已复制",
     copyUnavailable: "复制不可用 — 请使用安装按钮",
     noClipboard: "无法访问剪贴板",
-    invalidMirror: "不是有效的镜像地址",
-    mirrorExists: "镜像已添加",
     enableOne: "请至少添加一个内容源",
+    more: "更多 · 点按添加",
     all: "全部",
     allAria: "添加其余全部选项",
     clear: "清空",
     clearAria: "清空已选选项",
-    mirrorInputAria: "添加自定义镜像 URL",
-    hostInputAria: "添加自定义 API 域名",
     moveUpType: "上移类型分组",
     moveDownType: "下移类型分组",
     moveUpRegion: "上移地区分组",
@@ -227,7 +220,6 @@ const STRINGS = {
     moveUp: (label) => `上移 ${label}`,
     moveDown: (label) => `下移 ${label}`,
     remove: (label) => `移除 ${label}`,
-    addFallback: (url) => `将 ${url} 添加为备用镜像`,
     addOption: (label) => `添加 ${label}`,
   },
 };
@@ -237,6 +229,9 @@ const t = (key) => STRINGS[language][key];
 // server injects both languages' credit text and the tagline composes it
 const TMDB_CREDIT = JSON.parse(
   document.getElementById("tmdbCredit").textContent,
+);
+const SOURCES_STATUS = JSON.parse(
+  document.getElementById("sourcesStatus")?.textContent || "{}",
 );
 
 // Swap every static string, aria-label and rendered widget to `language`.
@@ -258,42 +253,20 @@ function applyLanguage() {
   providerOrder.render();
   renderProviderMore();
   for (const provider of PROVIDERS) {
-    mirrorWidgets[provider].render();
     for (const tier of PROVIDER_TIERS[provider]) {
       tierWidgets[provider][tier].render();
     }
   }
+  renderSourcesWarning();
 }
 
 const form = document.getElementById("configureForm");
 
-// Paste from the clipboard into the input field a .paste-btn targets via
-// data-target. Hidden entirely where clipboard read access does not exist
-// (TV webviews); a denied read flashes the button instead.
-document.querySelectorAll(".paste-btn").forEach((btn) => {
-  if (!navigator.clipboard?.readText) {
-    btn.hidden = true;
-    return;
-  }
-  btn.addEventListener("click", async () => {
-    const input = document.getElementById(btn.dataset.target);
-    if (!input) return;
-    try {
-      input.value = (await navigator.clipboard.readText()).trim();
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    } catch {
-      const originalText = btn.textContent;
-      btn.textContent = t("noClipboard");
-      setTimeout(() => {
-        btn.textContent = originalText;
-      }, 2000);
-    }
-  });
-});
-
-// One provider entry: its panel, tier fieldsets, default mirrors, and its
-// own mirror widget state. A new provider adds a PROVIDERS entry + panel.
+// One provider entry: its optional panel and tier fieldsets. A new catalog
+// provider adds a PROVIDERS entry + panel; stream-only providers live only
+// in the provider list because their deployment sources are not editable.
 const PROVIDERS = ["kisskh", "ole", "kubb"];
+const PANEL_PROVIDERS = ["kisskh", "ole", "kubb"];
 const PROVIDER_TIERS = {
   kisskh: ["type", "region", "status", "update"],
   ole: ["type", "region", "update"],
@@ -439,18 +412,55 @@ const optionLabel = (value) =>
   language === "zh"
     ? (OPTION_LABELS_ZH[value] ?? value)
     : (OPTION_LABELS[value] ?? value);
-const PROVIDER_LABELS = { kisskh: "kisskh", ole: "欧乐", kubb: "酷播" };
-
-const DEFAULT_MIRRORS = {
-  kisskh: JSON.parse(document.getElementById("defaultMirrors").textContent),
-  ole: JSON.parse(
-    document.getElementById("oleDefaultMirrors").textContent,
-  ),
-  kubb: JSON.parse(document.getElementById("kubbDefaultMirrors").textContent),
+const PROVIDER_LABELS = {
+  kisskh: "kisskh",
+  ole: "欧乐",
+  kubb: "酷播",
 };
+
+function renderSourcesWarning() {
+  const box = document.getElementById("sources-warning");
+  const detail = document.getElementById("sources-warning-detail");
+  if (!box || !detail) return;
+  const status = SOURCES_STATUS?.file;
+  let message = "";
+  if (status?.state === "missing") {
+    message = t("sourcesMissing");
+  } else if (status?.state === "unreadable") {
+    message = t("sourcesUnreadable");
+  } else if (status?.state === "invalid_yaml") {
+    message = t("sourcesInvalidYaml")(status.line ?? 1, status.column ?? 1);
+  } else if (status?.state === "invalid_schema") {
+    const paths = Array.isArray(status.issues)
+      ? [...new Set(status.issues.map((issue) => issue.path).filter(Boolean))]
+      : [];
+    message = t("sourcesInvalidSchema")(paths.join(", ") || "root");
+  } else if (
+    (!status || status.state === "ok") &&
+    Array.isArray(SOURCES_STATUS?.providersWithoutSources) &&
+    SOURCES_STATUS.providersWithoutSources.length > 0
+  ) {
+    const labels = SOURCES_STATUS.providersWithoutSources.map(
+      (provider) => PROVIDER_LABELS[provider] ?? provider,
+    );
+    message = t("sourcesProviders")(labels.join(", "));
+  }
+  if (!message) {
+    box.hidden = true;
+    detail.textContent = "";
+    return;
+  }
+  detail.textContent = message;
+  box.hidden = false;
+}
+
 // all three providers start enabled on a fresh page (kisskh, 欧乐, 酷播);
 // the ✕ and the chips remove and re-add each one
-const FRESH_ENABLED = { kisskh: true, ole: true, kubb: true };
+const FRESH_ENABLED = {
+  kisskh: true,
+  ole: true,
+  kubb: true,
+};
 
 function el(tag, className) {
   const node = document.createElement(tag);
@@ -458,10 +468,9 @@ function el(tag, className) {
   return node;
 }
 
-// Ordered value lists — mirrors, tier picks and the provider order all
-// render through this. The values array is the single source of ordering
-// truth; it is what the config carries (mirrors as fallback order, tiers
-// and providers as the catalog order Stremio displays).
+// Ordered value lists — tier picks and the provider order render through
+// this. The values array is the single source of ordering truth; it is what
+// the config carries as the catalog/provider order Stremio displays.
 function createOrderedList({ listEl, labelOf, titleOf = null, canRemove = true, onChange }) {
   let values = [];
 
@@ -538,154 +547,6 @@ function createOrderedList({ listEl, labelOf, titleOf = null, canRemove = true, 
     },
   };
 }
-
-// Mirrors: an ordered fallback list. The first mirror is tried first; the
-// rest take over while a mirror above them has a recent failure.
-
-// A mirror is any host the user inputs: a scheme is added automatically
-// (https unless the user typed one), paths and query strings are harmless.
-function normalizeMirrorInput(value) {
-  const trimmed = value.trim().replace(/\/+$/, "");
-  if (!trimmed) return "";
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-}
-
-// Duplicate picks collapse: the key ignores case and trailing slashes and
-// the first occurrence wins. The server's normalizeConfig mirrors this rule,
-// so a hand-crafted config cannot sneak duplicates past the page either.
-const mirrorKey = (url) => normalizeMirrorInput(url).toLowerCase();
-
-// Dotted hostname labels or an IP literal. Browsers may parse URLs whose
-// host contains spaces instead of throwing (Node does throw), so the shape
-// is checked explicitly.
-const MIRROR_HOST_PATTERN =
-  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$|^\[[a-z0-9:]+\]$/i;
-
-function isMirrorInputValid(value) {
-  try {
-    const url = new URL(value);
-    return MIRROR_HOST_PATTERN.test(url.hostname);
-  } catch {
-    return false;
-  }
-}
-
-// One mirror widget per provider, bound to that provider's panel elements
-function createMirrorWidget(provider) {
-  const els = {
-    order: document.getElementById(`${provider}-mirror-order`),
-    moreLabel: document.getElementById(`${provider}-mirror-more-label`),
-    more: document.getElementById(`${provider}-mirror-more`),
-    input: document.getElementById(`${provider}-mirror-input`),
-    error: document.getElementById(`${provider}-mirror-error`),
-    addBtn: document.getElementById(`${provider}-mirror-add-btn`),
-  };
-
-  const list = createOrderedList({
-    listEl: els.order,
-    labelOf: (url) => url.replace("https://", ""),
-    titleOf: (url) => url,
-    // Row remove/reorder must refresh the "More mirrors" grid too (a removed
-    // default returns there)
-    onChange: () => {
-      renderMirrors();
-      updateManifestUrl();
-    },
-  });
-
-  function mirrorError(message) {
-    els.error.textContent = message;
-    els.error.hidden = !message;
-  }
-
-  function renderMirrors() {
-    list.render();
-    // Defaults not picked live in the "More mirrors" grid; custom mirrors
-    // only exist while they are part of the order (re-addable via the input)
-    const pickedKeys = new Set(list.values.map(mirrorKey));
-    const more = DEFAULT_MIRRORS[provider].filter(
-      (url) => !pickedKeys.has(mirrorKey(url)),
-    );
-    els.moreLabel.hidden = more.length === 0;
-    els.more.hidden = more.length === 0;
-    els.more.replaceChildren(
-      ...more.map((url) => {
-        const option = el("span", "chip-option");
-        const chip = el("button", "chip");
-        chip.type = "button";
-        chip.textContent = url.replace("https://", "");
-        chip.title = url;
-        chip.setAttribute("aria-label", t("addFallback")(url));
-        chip.dataset.value = url;
-        option.append(chip);
-        return option;
-      }),
-    );
-  }
-
-  function addCustomMirror() {
-    const input = els.input;
-    const value = normalizeMirrorInput(input.value);
-    if (!value) return;
-    if (!isMirrorInputValid(value)) {
-      mirrorError(t("invalidMirror"));
-      return;
-    }
-    if (list.values.some((existing) => mirrorKey(existing) === mirrorKey(value))) {
-      mirrorError(t("mirrorExists"));
-      return;
-    }
-    mirrorError(null);
-    input.value = "";
-    list.setValues([...list.values, value]);
-    renderMirrors();
-    updateManifestUrl();
-  }
-
-  // Tapping a "More mirrors" chip appends it as the last fallback
-  els.more.addEventListener("click", (e) => {
-    const chip = e.target.closest(".chip");
-    if (!chip || !chip.dataset.value) return;
-    list.setValues([...list.values, chip.dataset.value]);
-    renderMirrors();
-    updateManifestUrl();
-  });
-
-  els.addBtn.addEventListener("click", addCustomMirror);
-  els.input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      addCustomMirror();
-    }
-  });
-  els.input.addEventListener("input", () => {
-    mirrorError(null);
-  });
-
-  return {
-    render: renderMirrors,
-    get mirrors() {
-      return list.values;
-    },
-    setMirrors(mirrors) {
-      // Seeds, restored configs and hand-crafted links all arrive here, so
-      // duplicates collapse on the way in (first occurrence keeps its place)
-      const seen = new Set();
-      list.setValues(
-        mirrors.filter((mirror) => {
-          const key = mirrorKey(mirror);
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        }),
-      );
-    },
-  };
-}
-
-const mirrorWidgets = Object.fromEntries(
-  PROVIDERS.map((provider) => [provider, createMirrorWidget(provider)]),
-);
 
 // One tier widget per provider tier: the ordered rows are that tier's
 // catalog rows in Stremio order; unpicked options sit below as tap-to-add
@@ -879,13 +740,14 @@ const isEnabled = (provider) => providerOrder.values.includes(provider);
 // setTierOrder uses for tier groups)
 function syncProviderSections() {
   const added = providerOrder.values;
-  for (const provider of PROVIDERS) {
+  for (const provider of PANEL_PROVIDERS) {
     document.getElementById(`panel-${provider}`).hidden = !added.includes(
       provider,
     );
   }
   const configure = document.querySelector("section.configure");
   for (const provider of added) {
+    if (!PANEL_PROVIDERS.includes(provider)) continue;
     configure.append(document.getElementById(`panel-${provider}`));
   }
   renderProviderMore();
@@ -917,8 +779,8 @@ function renderProviderMore() {
 }
 
 // Adding a provider shows its section with the same selection a fresh page
-// shows (default mirrors + the server's default tier picks) unless it still
-// carries picks from an earlier add — removal keeps them
+// shows (the server's default tier picks) unless it still carries picks from
+// an earlier add — removal keeps them
 function addProvider(provider) {
   if (providerOrder.values.includes(provider)) return;
   seedProviderDefaults(provider);
@@ -938,11 +800,6 @@ document.getElementById("provider-more").addEventListener("click", (e) => {
 // Adding a provider seeds only the empty widgets, so a re-add restores the
 // picks it carried before removal
 function seedProviderDefaults(provider) {
-  const widget = mirrorWidgets[provider];
-  if (widget.mirrors.length === 0) {
-    widget.setMirrors(DEFAULT_MIRRORS[provider]);
-    widget.render();
-  }
   for (const tier of PROVIDER_TIERS[provider]) {
     const tierWidget = tierWidgets[provider][tier];
     const defaults = defaultConfig.providers?.[provider]?.[tier] ?? ["__all__"];
@@ -964,8 +821,8 @@ form.addEventListener("change", function () {
 });
 
 function collectProvider(provider) {
+  if (PROVIDER_TIERS[provider].length === 0) return {};
   const settings = {
-    mirrors: mirrorWidgets[provider].mirrors,
     order: tierOrderOf(provider),
   };
   for (const tier of PROVIDER_TIERS[provider]) {
@@ -975,12 +832,11 @@ function collectProvider(provider) {
 }
 
 function hasValidationError(provider, settings) {
-  if (settings.mirrors.length === 0) return true;
+  const tiers = PROVIDER_TIERS[provider];
+  if (tiers.length === 0) return false;
   // Tiers are optional one by one — an empty tier adds no catalogs — so a
   // provider is only invalid when no tier has a pick at all
-  return PROVIDER_TIERS[provider].every(
-    (tier) => settings[tier].length === 0,
-  );
+  return tiers.every((tier) => settings[tier].length === 0);
 }
 
 // An unmet requirement alerts on the offending group itself (red outline +
@@ -997,14 +853,9 @@ function updateRequiredAlerts(providers) {
     );
   for (const provider of PROVIDERS) {
     const settings = providers[provider];
-    document
-      .getElementById(`${provider}-mirrors-group`)
-      .classList.toggle(
-        "required-alert",
-        !!settings && settings.mirrors.length === 0,
-      );
     const noTierPicked =
       !!settings &&
+      PROVIDER_TIERS[provider].length > 0 &&
       PROVIDER_TIERS[provider].every((tier) => settings[tier].length === 0);
     for (const tier of PROVIDER_TIERS[provider]) {
       getTierGroup(provider, tier).classList.toggle(
@@ -1058,9 +909,9 @@ document.querySelectorAll('input[name="language"]').forEach((radio) => {
 });
 
 // Update config redirect from stremio (/config64/configure). Fresh visitors
-// start from the server's default selection (both providers added, default
-// mirrors pre-selected in fallback order); a restored config reinstates its
-// own language, provider list, tier order, pick order and mirrors.
+// start from the server's default selection (all providers added, default
+// tiers pre-selected); a restored config reinstates its own language,
+// provider list, tier order and picks.
 document.addEventListener("DOMContentLoaded", () => {
   const path = window.location.pathname;
   const match = path.match(/\/(.+)\/configure/);
@@ -1102,17 +953,9 @@ document.addEventListener("DOMContentLoaded", () => {
     syncProviderSections();
 
     for (const provider of PROVIDERS) {
+      if (PROVIDER_TIERS[provider].length === 0) continue;
       const settings = config.providers?.[provider];
       const enabled = enabledSet.has(provider);
-      mirrorWidgets[provider].setMirrors(
-        enabled
-          ? (hasConfig
-              ? Array.isArray(settings?.mirrors)
-                ? settings.mirrors
-                : []
-              : DEFAULT_MIRRORS[provider])
-          : [],
-      );
       if (enabled) {
         setTierOrder(
           provider,
@@ -1130,7 +973,6 @@ document.addEventListener("DOMContentLoaded", () => {
           widget.render();
         }
       }
-      mirrorWidgets[provider].render();
     }
     // After applying saved config, update the install links
     updateManifestUrl();

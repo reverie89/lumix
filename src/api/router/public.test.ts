@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import publicRouter from "./public.js";
+import { providerSourceUrls } from "../../service/source-resolver.js";
+import { Provider } from "../../utils/config.js";
 
 // vitest.config.ts loads the deployment .env, so TMDB_API_KEY may be set
 // here — each tagline test imports a fresh router with an explicit key state
@@ -43,5 +45,17 @@ describe("landing page", () => {
   it("shows the TMDB tagline when a TMDB key is configured", async () => {
     const html = await landingHtmlWithKey("test-key");
     expect(html).toContain("Metadata provided by TMDB");
+  });
+
+  it("renders no deployment sources, mirror controls, or stream-only panels", async () => {
+    const response = await publicRouter.request("/");
+    const html = await response.text();
+    for (const provider of Object.values(Provider)) {
+      for (const url of providerSourceUrls(provider)) {
+        expect(html).not.toContain(url);
+      }
+    }
+    expect(html).not.toContain("defaultMirrors");
+    expect(html).not.toContain("mirror-input");
   });
 });

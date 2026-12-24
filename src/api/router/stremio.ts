@@ -47,7 +47,6 @@ import {
   KUBB_HIDDEN_CATALOGS,
   normalizeKubbTiers,
 } from "../../source/kubb-catalogs.js";
-import { isMirrorUrl } from "../../utils/format.js";
 import { SHORT_NAME } from "../../utils/constant.js";
 import { ENV } from "../../utils/env.js";
 import { Logger } from "../../utils/logger.js";
@@ -325,7 +324,7 @@ function normalizeProviderOrder(values: string[]): Provider[] {
   ];
 }
 
-// A provider block present in the config contributes its mirrors, its
+// A provider block present in the config contributes its settings, its
 // expanded catalog rows (hidden Search rows close the block) and both
 // provider lists — in the config's own order
 function addProviderBlock(
@@ -341,20 +340,8 @@ function addProviderBlock(
   config.stream.push(provider);
 }
 
-// First occurrence wins; the key ignores case and trailing slashes — the
-// config page applies the same rule to user inputs (landing.js mirrorKey)
-function dedupeMirrors(mirrors: string[]): string[] {
-  const seen = new Set<string>();
-  return mirrors.filter((mirror) => {
-    const key = mirror.replace(/\/+$/, "").toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 /**
- * Normalize a decoded config: validate mirrors and tier picks, expand catalog
+ * Normalize a decoded config: validate tier picks, expand catalog
  * ids and derive catalog/stream providers. Providers contribute in the
  * config's `order` and tiers in each provider's `order` — that ordering is
  * the catalog order the manifest carries and Stremio displays. Every provider
@@ -375,9 +362,6 @@ function normalizeConfig(raw: any): UserConfig {
   for (const provider of normalizeProviderOrder(asStringArray(raw?.order))) {
     const rawSettings = raw?.providers?.[provider];
     if (!rawSettings || typeof rawSettings !== "object") continue;
-    const mirrors = dedupeMirrors(
-      asStringArray(rawSettings.mirrors).filter(isMirrorUrl),
-    );
     if (provider === Provider.KISSKH) {
       const tiers = normalizeKisskhTiers({
         order: asStringArray(rawSettings.order),
@@ -389,7 +373,7 @@ function normalizeConfig(raw: any): UserConfig {
       addProviderBlock(
         config,
         provider,
-        { ...tiers, mirrors },
+        { ...tiers },
         expandKisskhCatalogs(tiers),
         KISSKH_HIDDEN_CATALOGS,
       );
@@ -405,7 +389,7 @@ function normalizeConfig(raw: any): UserConfig {
       addProviderBlock(
         config,
         provider,
-        { ...tiers, mirrors },
+        { ...tiers },
         expandKubbCatalogs(tiers),
         KUBB_HIDDEN_CATALOGS,
       );
@@ -419,7 +403,7 @@ function normalizeConfig(raw: any): UserConfig {
       addProviderBlock(
         config,
         provider,
-        { ...tiers, mirrors },
+        { ...tiers },
         expandOleCatalogs(tiers),
         OLE_HIDDEN_CATALOGS,
       );
@@ -467,14 +451,9 @@ export const decodeConfig = (configBase64: string): UserConfig => {
     const decoded = Buffer.from(configBase64, "base64").toString("utf-8");
     const raw = JSON.parse(decoded);
     const config = normalizeConfig(raw);
-    const mirrorSummary = Object.entries(config.providers)
-      .map(
-        ([name, settings]) =>
-          `${name}: ${settings.mirrors.join(",") || "default"}`,
-      )
-      .join(" | ");
+    const providers = Object.keys(config.providers).join(",") || "default";
     logger.debug(
-      `Config | catalogs: ${config.catalogs.length}, mirrors: ${mirrorSummary || "default"}`,
+      `Config | catalogs: ${config.catalogs.length}, providers: ${providers}`,
     );
     return config;
   } catch (error) {

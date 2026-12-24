@@ -4,7 +4,8 @@ Cross-cutting server mechanics: the stack, module map, config path and
 development layout. Area rules live under `docs/agents/`:
 
 - [providers/overview.md](agents/providers/overview.md) — scrapers, catalog
-  sources of truth, mirrors, hosts, subtitles and the provider contract
+  sources of truth, deployment sources, hosts, subtitles and the provider
+  contract
 - [config-page/overview.md](agents/config-page/overview.md) — config-page
   behaviors, encoding and page-side UX
 - [operations/overview.md](agents/operations/overview.md) — rate limits, boot
@@ -32,7 +33,7 @@ Agent rules live in the root [AGENTS.md](../AGENTS.md).
   builds the manifest and default config.
 - `src/source/` — one scraper per provider plus the provider contract,
   catalogs sources of truth and TMDB enrichment.
-- `src/service/` — shared provider, mirror and resource services.
+- `src/service/` — shared provider, deployment-source and resource services.
 - `src/db/` — Drizzle schema, queries, SQLite connection and migrations.
 - `src/utils/` — leaf helpers and shared configuration; the bottom of the
   import graph.
@@ -42,21 +43,21 @@ Agent rules live in the root [AGENTS.md](../AGENTS.md).
 ## The config path
 
 1. `public/js/landing.js` collects the form into
-   `{ language, order, providers: { kisskh: { mirrors, order, type, region, status, update }, ole: { mirrors, order, type, region, update }, kubb: { mirrors, order, type, region, year, quality, sort }, maccms: { mirrors } } }`,
+   `{ language, order, providers: { kisskh: { order, type, region, status, update }, ole: { order, type, region, update }, kubb: { order, type, region, year, quality, sort } } }`,
    base64url-encodes it and shows `/{configBase64}/manifest.json`.
 2. `decodeConfig` (`src/api/router/stremio.ts`) decodes and **normalizes**:
-   mirrors, tier picks (`__all__` expands), both `order` fields (unknowns
-   dropped, missing appended in canonical order), `language` (`"zh"` only
-   when exactly that) and the server-side catalog-id expansion. Every
-   provider block present contributes. Never trust a decoded config's
+   tier picks (`__all__` expands), both `order` fields (unknowns dropped,
+   missing appended in canonical order), `language` (`"zh"` only when
+   exactly that) and the server-side catalog-id expansion. Every provider
+   block present contributes. Any legacy `mirrors` field is discarded —
+   provider sources are deployment-only. Never trust a decoded config's
    shape — `stremio.test.ts` pins each rule.
 3. `buildManifest(config)` turns the expanded `catalogs` into Stremio catalog
    declarations, localized through `TIER_LABELS_ZH` / `PROVIDER_LABELS` in
    `utils/constant.ts` when `language` is zh (`manifest.test.ts` pins label
    completeness for all providers); the handlers in `src/lib/addon.ts`
    gate every request through `filterProvider` (config's `catalog`/`stream`
-   lists). A stream-only config (no catalogs) still emits `stream` and
-   `subtitles`, never `catalog`/`meta`.
+   lists).
 
 ## Metadata resolution
 

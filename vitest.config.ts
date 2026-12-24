@@ -13,12 +13,6 @@ export default defineConfig({
       RETRY_TIMEOUT_MS: "3000",
       RETRY_DELAY_MS: "30",
       RETRY_JITTER_MS: "0",
-      // Synthetic mirror defaults: mirror assertions are written against the
-      // constants, so tests stay deterministic regardless of the real .env
-      // a developer runs with (dotenv loads it above)
-      KISSKH_MIRRORS: "https://kisskh.test",
-      OLE_HOSTS: "https://ole.test",
-      KUBB_HOSTS: "https://kubb.test",
     },
     projects: [
       {

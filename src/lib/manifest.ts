@@ -42,11 +42,9 @@ import {
 // page and a re-added provider start from. Tiers are optional on the config
 // page — an empty tier (kisskh status, ole update) adds no catalogs;
 // "__all__" (every option of a tier, see normalizeKisskhTiers) stays valid
-// in decoded configs but is not the default. Mirrors stay empty here: the
-// providers fall back to the KISSKH_/OLE_DEFAULT_MIRRORS lists in
-// utils/constant.ts, which also pre-fill the config page's mirror rows.
+// in decoded configs but is not the default. Provider sources are
+// deployment-only and never appear in the public configuration.
 const defaultKisskhSettings: KisskhSettings = {
-  mirrors: [],
   // Update rows first — freshest content on top in Stremio
   order: ["update", "type", "region", "status"],
   type: ["TVSeries", "Movies"],
@@ -56,7 +54,6 @@ const defaultKisskhSettings: KisskhSettings = {
 };
 
 const defaultOleSettings: OleSettings = {
-  mirrors: [],
   order: ["type", "region", "update"],
   type: ["TVSeries", "Movies", "Variety", "ShortDrama"],
   region: ["Chinese", "Hongkong", "US"],
@@ -64,7 +61,6 @@ const defaultOleSettings: OleSettings = {
 };
 
 const defaultKubbSettings: KubbSettings = {
-  mirrors: [],
   order: ["type", "region", "year", "quality", "sort"],
   type: ["TVSeries", "Movies"],
   region: ["Chinese", "Hongkong"],

@@ -8,14 +8,12 @@ import {
   Subtitle,
 } from "@stremio-addon/sdk";
 import crypto from "node:crypto";
-import { Prefix, UserConfig } from "../utils/config.js";
+import { Prefix, Provider, UserConfig } from "../utils/config.js";
 import { MirrorFailover } from "../service/mirror-failover.js";
+import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
-import {
-  MIRROR_FAIL_TTL_MS,
-  OLE_DEFAULT_MIRRORS,
-} from "../utils/constant.js";
-import { OleDetailError } from "../utils/error.js";
+import { MIRROR_FAIL_TTL_MS } from "../utils/constant.js";
+import { OleDetailError, handleError, RateLimitError } from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
 import { matchTitle } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
@@ -72,15 +70,16 @@ interface ApiResponse<T> {
   msg?: string;
 }
 
-// Shared mirror memory: every ole request feeds the same origin metrics.
-// The last-resort fallback degrades to "" when no host is deployed
-// (OLE_HOSTS unset) — request building fails and the warning says why.
-if (OLE_DEFAULT_MIRRORS.length === 0) {
-  new Logger("OLE").warn("No hosts configured | set OLE_HOSTS in .env");
+// Shared source health: every ole request feeds the same origin metrics.
+// The last-resort fallback degrades to "" when no source is deployed —
+// request building fails and the warning says why.
+const oleSources = providerSourceUrls(Provider.OLE);
+if (oleSources.length === 0) {
+  new Logger("OLE").warn(`No sources configured | check ${SOURCES_PATH}`);
 }
 const oleFailover = new MirrorFailover(
   MIRROR_FAIL_TTL_MS,
-  OLE_DEFAULT_MIRRORS[0] ?? "",
+  oleSources[0] ?? "",
 );
 
 /**
@@ -138,7 +137,6 @@ function isPlayable(item: VodItem): boolean {
 }
 
 export class OleScraper extends BaseProvider {
-  readonly defaultMirrors = OLE_DEFAULT_MIRRORS;
   readonly failover = oleFailover;
   readonly supportedPrefix: Prefix[] = [
     Prefix.IMDB,
@@ -147,8 +145,8 @@ export class OleScraper extends BaseProvider {
   ];
   private readonly pageSize = 16;
 
-  getBaseUrl(config?: UserConfig) {
-    return oleFailover.select(this.mirrors(config));
+  getBaseUrl(_config?: UserConfig, source?: string) {
+    return source ?? oleFailover.select(providerSourceUrls(Provider.OLE));
   }
 
   imageUrl(path?: string): string {
@@ -158,23 +156,31 @@ export class OleScraper extends BaseProvider {
   }
 
   /**
-   * GET an API path on the selected mirror with the `_vv` signature.
+   * GET an API path on the selected source with the `_vv` signature.
    * Non-zero envelopes (and the 401 用户签名错误 body, which axios turns
-   * into a null result) resolve to null so mirror failover sees the failure.
+   * into a null result) resolve to null so source failover sees the failure.
    */
   private async getApi<T>(
     path: string,
     config?: UserConfig,
+    source?: string,
   ): Promise<T | null> {
-    const url = `${this.getBaseUrl(config)}${path}?_vv=${currentVv()}`;
-    const payload = await oleFailover.get<ApiResponse<T>>(url, {
-      headers: { ...this.headers, Referer: OLE_SITE_URL },
-    });
-    if (!payload || payload.code !== 0) {
-      this.logger.warn(`API error | ${path} ${payload?.msg ?? "no data"}`);
-      return null;
-    }
-    return payload.data;
+    return this.trySources<T>(
+      async (candidate) => {
+        const url = `${this.getBaseUrl(config, candidate)}${path}?_vv=${currentVv()}`;
+        const payload = await oleFailover.get<ApiResponse<T>>(url, {
+          headers: { ...this.headers, Referer: OLE_SITE_URL },
+        });
+        if (!payload || payload.code !== 0) {
+          this.logger.warn(
+            `API error | ${path} ${payload?.msg ?? "no data"}`,
+          );
+          return null;
+        }
+        return payload.data ?? null;
+      },
+      source ? [source] : undefined,
+    );
   }
 
   async searchCatalog(
@@ -339,15 +345,37 @@ export class OleScraper extends BaseProvider {
     config: UserConfig,
   ): Promise<Stream[]> {
     const { episode } = content;
-    const detail = await this.getDetail(vodId.toString(), config);
-    const episodes = this.freeEpisodes(detail);
-    // Episodes are 1-based via urls[].index; when the number is out of
-    // range (season packs, re-numbered shows) fall back to the last episode
-    const episodeUrl =
-      episodes.find((candidate) => candidate.index === (episode ?? 1)) ??
-      episodes[episodes.length - 1];
-    if (!episodeUrl) return [];
-    return this.buildStream(vodId, episodeUrl.url, content, config);
+    const streams: Stream[] = [];
+    const seenUrls = new Set<string>();
+    let rateLimitError: unknown = null;
+    for (const source of providerSourceUrls(Provider.OLE)) {
+      try {
+        const detail = await this.getDetail(
+          vodId.toString(),
+          config,
+          source,
+        );
+        const episodes = this.freeEpisodes(detail);
+        // Episodes are 1-based via urls[].index; when the number is out of
+        // range (season packs, re-numbered shows) fall back to the last episode
+        const episodeUrl =
+          episodes.find((candidate) => candidate.index === (episode ?? 1)) ??
+          episodes[episodes.length - 1];
+        if (!episodeUrl || seenUrls.has(episodeUrl.url)) continue;
+        seenUrls.add(episodeUrl.url);
+        streams.push(
+          ...(await this.buildStream(vodId, episodeUrl.url, content, config)),
+        );
+      } catch (error) {
+        if (error instanceof RateLimitError) {
+          rateLimitError = error;
+          continue;
+        }
+        handleError(error, this.logger, `Source failed | ${this.name}`);
+      }
+    }
+    if (streams.length === 0 && rateLimitError) throw rateLimitError;
+    return streams;
   }
 
   /**
@@ -382,6 +410,7 @@ export class OleScraper extends BaseProvider {
   public async getDetail(
     vodId: string,
     config?: UserConfig,
+    source?: string,
   ): Promise<VodDetailData> {
     // vodId lands inside the api path: only plain numbers may pass
     if (!/^\d+$/.test(vodId)) {
@@ -390,7 +419,7 @@ export class OleScraper extends BaseProvider {
     // withUrls=true: the detail carries every episode's stream url
     const path = `/v1/pub/vod/detail/${vodId}/true`;
     this.logger.log(`GET detail | ${path}`);
-    const detail = await this.getApi<VodDetailData>(path, config);
+    const detail = await this.getApi<VodDetailData>(path, config, source);
     if (detail) return detail;
     throw new OleDetailError(`Not found detail from id | ${vodId}`);
   }

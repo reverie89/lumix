@@ -27,7 +27,6 @@ export const providerIdPrefix = new RegExp(
 );
 
 export interface KisskhSettings {
-  mirrors: string[];
   // Tier order (the page's tier-group order); canonical when absent
   order?: readonly string[];
   type: string[];
@@ -37,7 +36,6 @@ export interface KisskhSettings {
 }
 
 export interface OleSettings {
-  mirrors: string[];
   // Tier order (the page's tier-group order); canonical when absent
   order?: readonly string[];
   type: string[];
@@ -46,7 +44,6 @@ export interface OleSettings {
 }
 
 export interface KubbSettings {
-  mirrors: string[];
   // Tier order (the page's tier-group order); canonical when absent
   order?: readonly string[];
   type: string[];

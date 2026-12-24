@@ -10,14 +10,16 @@ import {
 import crypto from "node:crypto";
 import { axiosGet } from "../utils/axios.js";
 import { cache } from "../utils/cache.js";
-import { Prefix, UserConfig } from "../utils/config.js";
+import { Prefix, Provider, UserConfig } from "../utils/config.js";
 import { MirrorFailover } from "../service/mirror-failover.js";
+import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
+import { MIRROR_FAIL_TTL_MS } from "../utils/constant.js";
 import {
-  KUBB_DEFAULT_MIRRORS,
-  MIRROR_FAIL_TTL_MS,
-} from "../utils/constant.js";
-import { KubbDetailError } from "../utils/error.js";
+  KubbDetailError,
+  RateLimitError,
+  handleError,
+} from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
 import { matchTitle } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
@@ -27,10 +29,10 @@ import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
 
 /**
- * The API host family behind one mirror pick (plus any user-added family)
- * runs byte-identical APIs on the m10./rankv21./static. subdomains of its
- * domain. A pick may name the family root or any of its subdomains — the
- * prefix is stripped so every spelling derives one family.
+ * The API host family behind one deployment source runs byte-identical APIs
+ * on the m10./rankv21./static. subdomains of its domain. A source may name
+ * the family root or any of its subdomains — the prefix is stripped so every
+ * spelling derives one family.
  */
 export interface KubbFamily {
   api: string;
@@ -197,19 +199,21 @@ function isPlayable(item: KubbItem, type: ContentType): boolean {
   return type === "movie" ? MOVIE_SHELVES.has(shelf) : SERIES_SHELVES.has(shelf);
 }
 
-// Shared mirror memory: every kubb request feeds the same origin metrics.
-// The last-resort fallback degrades to "" when no family is deployed
-// (KUBB_HOSTS unset) — request building fails and the warning says why.
-if (KUBB_DEFAULT_MIRRORS.length === 0) {
-  new Logger("KUBB").warn("No host families configured | set KUBB_HOSTS in .env");
+// Shared source health: every kubb request feeds the same origin metrics.
+// The last-resort fallback degrades to "" when no family is deployed —
+// request building fails and the warning says why.
+const kubbSources = providerSourceUrls(Provider.KUBB);
+if (kubbSources.length === 0) {
+  new Logger("KUBB").warn(
+    `No host families configured | check ${SOURCES_PATH}`,
+  );
 }
 const kubbFailover = new MirrorFailover(
   MIRROR_FAIL_TTL_MS,
-  KUBB_DEFAULT_MIRRORS[0] ?? "",
+  kubbSources[0] ?? "",
 );
 
 export class KubbScraper extends BaseProvider {
-  readonly defaultMirrors = KUBB_DEFAULT_MIRRORS;
   readonly failover = kubbFailover;
   readonly supportedPrefix: Prefix[] = [
     Prefix.IMDB,
@@ -228,8 +232,10 @@ export class KubbScraper extends BaseProvider {
     return url;
   }
 
-  getFamily(config?: UserConfig): KubbFamily | null {
-    return kubbFamily(kubbFailover.select(this.mirrors(config)));
+  getFamily(_config?: UserConfig, source?: string): KubbFamily | null {
+    return kubbFamily(
+      source ?? kubbFailover.select(providerSourceUrls(Provider.KUBB)),
+    );
   }
 
   imageUrl(path: string | undefined, config?: UserConfig): string {
@@ -274,23 +280,18 @@ export class KubbScraper extends BaseProvider {
   }
 
   /**
-   * GET a signed API path on the selected family's m10 host. Non-zero
-   * envelopes resolve to null so mirror failover sees the failure. A
-   * 用户签名错误 envelope means the page rotated its cert: drop the cached
-   * cert (and the poisoned url cache entry — the error arrived as a 200 and
-   * is cached as a success) and re-sign exactly once.
+   * GET a signed API path on one family's m10 host. Non-zero envelopes
+   * resolve to null so source failover sees the failure. A 用户签名错误
+   * envelope means the page rotated its cert: drop the cached cert (and the
+   * poisoned url cache entry — the error arrived as a 200 and is cached as a
+   * success) and re-sign exactly once.
    */
-  private async getApi<T>(
+  private async getApiForFamily<T>(
     path: string,
     query: string,
-    config?: UserConfig,
+    family: KubbFamily,
     retried = false,
   ): Promise<T | null> {
-    const family = this.getFamily(config);
-    if (!family) {
-      this.logger.warn(`No host family for request | ${path}`);
-      return null;
-    }
     const cert = await this.getPageCert(family);
     if (!cert) return null;
     const url = `${family.api}${path}?${query}&${kubbSignature(query, cert)}`;
@@ -306,7 +307,7 @@ export class KubbScraper extends BaseProvider {
         this.logger.warn(`Signature rejected | ${path} | refreshing page cert`);
         this.dropCert(family);
         cache.delete(`url:${url}`);
-        return this.getApi<T>(path, query, config, true);
+        return this.getApiForFamily<T>(path, query, family, true);
       }
       this.logger.warn(
         `API error | ${path} ${payload?.data?.msg ?? "no data"}`,
@@ -314,6 +315,37 @@ export class KubbScraper extends BaseProvider {
       return null;
     }
     return payload.data.info;
+  }
+
+  private async getApiWithFamily<T>(
+    path: string,
+    query: string,
+    config?: UserConfig,
+    source?: string,
+  ): Promise<{ data: T; family: KubbFamily } | null> {
+    return this.trySources<{ data: T; family: KubbFamily }>(
+      async (candidate) => {
+        const family = this.getFamily(config, candidate);
+        if (!family) {
+          this.logger.warn(`No host family for request | ${path}`);
+          return null;
+        }
+        const data = await this.getApiForFamily<T>(path, query, family);
+        return data === null ? null : { data, family };
+      },
+      source ? [source] : undefined,
+    );
+  }
+
+  private async getApi<T>(
+    path: string,
+    query: string,
+    config?: UserConfig,
+    source?: string,
+  ): Promise<T | null> {
+    return (
+      await this.getApiWithFamily<T>(path, query, config, source)
+    )?.data ?? null;
   }
 
   async searchCatalog(
@@ -459,12 +491,17 @@ export class KubbScraper extends BaseProvider {
    * Free-tier episodes, in upstream order (isVip entries need a paid
    * account — ignored, mirroring ole's vip-row policy).
    */
-  private async episodesOf(detail: KubbItem, config?: UserConfig) {
+  private async episodesOf(
+    detail: KubbItem,
+    config?: UserConfig,
+    source?: string,
+  ) {
     const qs = `cinema=1&vid=${detail.key}&lsk=1&taxis=0&cid=${encodeURIComponent(detail.cid ?? "")}&v=1`;
     const groups = await this.getApi<PlaylistGroup[]>(
       "/v3/video/languagesplaylist",
       qs,
       config,
+      source,
     );
     return (groups ?? [])
       .flatMap((group) => group.playList ?? [])
@@ -476,9 +513,18 @@ export class KubbScraper extends BaseProvider {
    * key and answers with signed CDN paths — one front-ad mp4 plus the real
    * chunklist, told apart by isHls.
    */
-  private async playUrl(episodeKey: string, config?: UserConfig) {
+  private async playUrl(
+    episodeKey: string,
+    config?: UserConfig,
+    source?: string,
+  ) {
     const qs = `cinema=1&id=${episodeKey}&a=0&lang=none&usersign=1&device=1&isMasterSupport=1&v=1`;
-    const info = await this.getApi<PlayInfo[]>("/v3/video/play", qs, config);
+    const info = await this.getApi<PlayInfo[]>(
+      "/v3/video/play",
+      qs,
+      config,
+      source,
+    );
     const hls = (info?.[0]?.flvPathList ?? []).find(
       (path) => path.isHls && /\.m3u8/i.test(path.result ?? ""),
     );
@@ -491,17 +537,35 @@ export class KubbScraper extends BaseProvider {
     config: UserConfig,
   ): Promise<Stream[]> {
     const { episode } = content;
-    const detail = await this.getDetail(extId, config);
-    const episodes = await this.episodesOf(detail, config);
-    // Episodes are the playlist order, 1-based; when the number is out of
-    // range (season packs, re-numbered shows) fall back to the last episode
-    const target =
-      episodes.find((_, index) => index === (episode ?? 1) - 1) ??
-      episodes[episodes.length - 1];
-    if (!target) return [];
-    const url = await this.playUrl(target.key, config);
-    if (!url) return [];
-    return this.buildStream(extId, url, content, config);
+    const streams: Stream[] = [];
+    const seenUrls = new Set<string>();
+    let rateLimitError: unknown = null;
+    for (const source of providerSourceUrls(Provider.KUBB)) {
+      try {
+        const detail = await this.getDetail(extId, config, source);
+        const episodes = await this.episodesOf(detail, config, source);
+        // Episodes are the playlist order, 1-based; when the number is out of
+        // range (season packs, re-numbered shows) fall back to the last episode
+        const target =
+          episodes.find((_, index) => index === (episode ?? 1) - 1) ??
+          episodes[episodes.length - 1];
+        if (!target) continue;
+        const url = await this.playUrl(target.key, config, source);
+        if (!url || seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        streams.push(
+          ...(await this.buildStream(extId, url, content, config)),
+        );
+      } catch (error) {
+        if (error instanceof RateLimitError) {
+          rateLimitError = error;
+          continue;
+        }
+        handleError(error, this.logger, `Source failed | ${this.name}`);
+      }
+    }
+    if (streams.length === 0 && rateLimitError) throw rateLimitError;
+    return streams;
   }
 
   /**
@@ -520,36 +584,53 @@ export class KubbScraper extends BaseProvider {
     type: ContentType,
     config?: UserConfig,
   ): Promise<(KubbItem & { key: string })[]> {
-    const family = this.getFamily(config);
-    if (!family) {
-      this.logger.warn("No host family for search");
-      return [];
-    }
     // rankv21's briefsearch carries no signature
     const qs = `cinema=1&tags=${encodeURIComponent(title)}&orderby=4&page=1&size=${this.pageSize}&desc=1&isserial=-1&v=1`;
-    this.logger.log(`GET search | ${qs}`);
-    const payload = await kubbFailover.get<ApiResponse<ListData[]>>(
-      `${family.rank}/v3/list/briefsearch?${qs}`,
-      { headers: { ...this.headers, Referer: family.site, Origin: family.site } },
+    const rows = await this.trySources<(KubbItem & { key: string })[]>(
+      async (source) => {
+        const family = this.getFamily(config, source);
+        if (!family) {
+          this.logger.warn(`No host family for search`);
+          return null;
+        }
+        this.logger.log(`GET search | ${qs}`);
+        const payload = await kubbFailover.get<ApiResponse<ListData[]>>(
+          `${family.rank}/v3/list/briefsearch?${qs}`,
+          {
+            headers: {
+              ...this.headers,
+              Referer: family.site,
+              Origin: family.site,
+            },
+          },
+        );
+        if (!payload?.data || payload.data.code !== 0) return null;
+        const items = (payload.data.info ?? []).flatMap(
+          (group) => group.result ?? [],
+        );
+        // 电影 is the only movie-side shelf; series takes the drama/anime/…
+        // shelves and everything else (site uploads, news) is dropped.
+        // briefsearch rows carry no key field — the video key rides in `contxt`
+        // (a description field elsewhere), so it is lifted before use.
+        return items
+          .filter((item) => isPlayable(item, type))
+          .flatMap((item) => {
+            const key =
+              item.key ??
+              (/^[A-Za-z0-9]+$/.test(item.contxt ?? "")
+                ? item.contxt
+                : undefined);
+            return key ? [{ ...item, key }] : [];
+          });
+      },
     );
-    const items = (payload?.data?.info ?? []).flatMap(
-      (group) => group.result ?? [],
-    );
-    // 电影 is the only movie-side shelf; series takes the drama/anime/…
-    // shelves and everything else (site uploads, news) is dropped.
-    // briefsearch rows carry no key field — the video key rides in `contxt`
-    // (a description field elsewhere), so it is lifted before use.
-    return items
-      .filter((item) => isPlayable(item, type))
-      .flatMap((item) => {
-        const key = item.key ?? (/^[A-Za-z0-9]+$/.test(item.contxt ?? "") ? item.contxt : undefined);
-        return key ? [{ ...item, key }] : [];
-      });
+    return rows ?? [];
   }
 
   public async getDetail(
     key: string,
     config?: UserConfig,
+    source?: string,
   ): Promise<KubbItem & { key: string }> {
     // key lands inside the query: only the site's alphanumeric id alphabet
     // may pass
@@ -558,9 +639,14 @@ export class KubbScraper extends BaseProvider {
     }
     const qs = `cinema=1&device=1&player=CkPlayer&tech=HLS&country=US&lang=cns&v=1&id=${key}`;
     this.logger.log(`GET detail | ${qs}`);
-    const info = await this.getApi<KubbItem[]>("/v3/video/detail", qs, config);
-    const detail = info?.[0];
-    if (detail?.key) return detail as KubbItem & { key: string };
+    const result = await this.getApiWithFamily<KubbItem[]>(
+      "/v3/video/detail",
+      qs,
+      config,
+      source,
+    );
+    const detail = result?.data?.[0];
+    if (result && detail?.key) return detail as KubbItem & { key: string };
     throw new KubbDetailError(`Not found detail from key | ${key}`);
   }
 }

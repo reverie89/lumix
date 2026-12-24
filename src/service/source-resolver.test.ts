@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { Provider } from "../utils/config.js";
+import {
+  getSourcesStatus,
+  loadSourcesFileAt,
+  parseSourcesText,
+  parseSourcesYaml,
+  providerSources,
+  providerSourceUrls,
+  providersWithoutSources,
+  resolveSources,
+} from "./source-resolver.js";
+
+describe("sources.yaml validation", () => {
+  it("parses mirror providers with optional provider labels", () => {
+    const parsed = parseSourcesYaml(`
+      providers:
+        kisskh:
+          label: Main
+          mirrors:
+            - https://source-a.example
+        ole:
+          mirrors: []
+    `);
+    const sources = resolveSources(parsed);
+    expect(sources[Provider.KISSKH]).toEqual([
+      { url: "https://source-a.example", key: "source-a.example", label: "Main" },
+    ]);
+    expect(sources[Provider.OLE]).toEqual([]);
+    expect(sources[Provider.KUBB]).toEqual([]);
+  });
+
+  it("treats empty YAML as no configured providers", () => {
+    expect(parseSourcesYaml("")).toEqual({ providers: {} });
+  });
+
+  it("rejects unknown providers and wrong source shapes", () => {
+    expect(() =>
+      parseSourcesYaml("providers:\n  unknown:\n    mirrors: []"),
+    ).toThrow();
+    expect(() =>
+      parseSourcesYaml(
+        "providers:\n  kisskh:\n    sources:\n      - url: https://source-a.example",
+      ),
+    ).toThrow();
+    expect(() =>
+      parseSourcesYaml("providers:\n  kisskh:\n    mirrors: https://source-a.example"),
+    ).toThrow();
+  });
+});
+
+describe("deployment source resolution", () => {
+  it("normalizes and deduplicates per provider while keeping first occurrence and private label", () => {
+    const sources = resolveSources(
+      parseSourcesYaml(`
+        providers:
+          kisskh:
+            label: Secret
+            mirrors:
+              - https://Source-A.example:443/
+              - https://source-a.example/
+              - ftp://source-b.example
+              - https://source-b.example/path
+              - https://source-b.example/other
+          kubb:
+            label: K
+            mirrors:
+              - https://mirror-a.example
+              - https://m10.mirror-a.example/
+          ole:
+            label: O
+            mirrors:
+              - http://source-a.example
+              - https://source-a.example
+      `),
+    );
+    expect(sources[Provider.KISSKH]).toEqual([
+      {
+        url: "https://Source-A.example:443/",
+        key: "source-a.example",
+        label: "Secret",
+      },
+      {
+        url: "https://source-b.example/path",
+        key: "source-b.example",
+        label: "Secret",
+      },
+    ]);
+    expect(sources[Provider.KUBB]).toEqual([
+      {
+        url: "https://mirror-a.example",
+        key: "mirror-a.example",
+        label: "K",
+      },
+    ]);
+    expect(sources[Provider.OLE]).toEqual([
+      { url: "http://source-a.example", key: "source-a.example", label: "O" },
+    ]);
+  });
+
+  it("loads the configured test fixture and exposes URLs without labels", () => {
+    expect(providerSourceUrls(Provider.KISSKH)).toEqual(["https://kisskh.test"]);
+    expect(providerSources(Provider.OLE)).toEqual([
+      { url: "https://ole.test", key: "ole.test", label: "A" },
+    ]);
+  });
+});
+
+describe("source status", () => {
+  it("reports sanitized statuses for missing, unreadable and invalid files", () => {
+    expect(loadSourcesFileAt("/definitely/missing/sources.yaml").status).toEqual(
+      { state: "missing" },
+    );
+    expect(loadSourcesFileAt(process.cwd()).status).toEqual({
+      state: "unreadable",
+    });
+
+    const invalidYaml = parseSourcesText("providers:\n  kisskh: [");
+    expect(invalidYaml.status.state).toBe("invalid_yaml");
+    if (invalidYaml.status.state === "invalid_yaml") {
+      expect(invalidYaml.status.line).toBeGreaterThanOrEqual(1);
+      expect(invalidYaml.status.column).toBeGreaterThanOrEqual(1);
+    }
+    expect(JSON.stringify(invalidYaml.status)).not.toContain("kisskh");
+
+    const invalidSchema = parseSourcesText(
+      "providers:\n  kisskh:\n    label: Secret\n    mirrors: https://source-a.example",
+    );
+    expect(invalidSchema.status.state).toBe("invalid_schema");
+    const serialized = JSON.stringify(invalidSchema.status);
+    expect(serialized).toContain("providers.kisskh.mirrors");
+    expect(serialized).not.toContain("Secret");
+    expect(serialized).not.toContain("source-a.example");
+  });
+
+  it("tracks providers left without usable sources", () => {
+    const sources = resolveSources(
+      parseSourcesYaml(`
+        providers:
+          kisskh:
+            mirrors:
+              - https://source-a.example
+          ole:
+            mirrors:
+              - ftp://invalid.example
+      `),
+    );
+    expect(providersWithoutSources(sources)).toEqual([
+      Provider.OLE,
+      Provider.KUBB,
+    ]);
+  });
+
+  it("exposes the loaded test fixture status without source values", () => {
+    const status = getSourcesStatus();
+    expect(status.file).toEqual({ state: "ok" });
+    expect(status.providersWithoutSources).toEqual([]);
+    expect(JSON.stringify(status)).not.toContain("kisskh.test");
+  });
+});

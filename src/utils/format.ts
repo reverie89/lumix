@@ -105,20 +105,35 @@ export function safeYear(
  * A kisskh host has `kisskh` as its second-level label: `kisskh.test`,
  * `mirror.kisskh.test` — but not `kisskh.example.evil.com`. Classifies hosts
  * for the axios client selection (utils/axios.ts) and the subtitle proxy
- * allowlist (kisskh-catalogs.ts); never validates user mirrors (a mirror
- * is any http(s) URL, see isMirrorUrl).
+ * allowlist (kisskh-catalogs.ts); never validates deployment sources (a
+ * source is any http(s) URL, see isSourceUrl).
  */
 export function isKisskhHost(hostname: string): boolean {
   const labels = hostname.toLowerCase().split(".");
   return labels.length >= 2 && labels[labels.length - 2] === "kisskh";
 }
 
+/** Normalized source hostname: lowercase, no leading www. */
+export function sourceHostKey(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Kubb deployment sources share one host family across m10./rankv21./static. */
+export function kubbHostKey(url: string): string | null {
+  const host = sourceHostKey(url);
+  return host?.replace(/^(m10|rankv21|static)\./, "") ?? null;
+}
+
 /**
- * A mirror is any http(s) URL the user inputs — the upstream API is what
- * defines compatibility, not the hostname. Requests use the origin; paths
- * and query strings in the input are harmless.
+ * A deployment source is any http(s) URL — the upstream API is what defines
+ * compatibility, not the hostname.
  */
-export function isMirrorUrl(url: string): boolean {
+export function isSourceUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:";

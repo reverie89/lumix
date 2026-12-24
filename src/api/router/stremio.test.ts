@@ -1,17 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Provider } from "../../utils/config.js";
-import { defaultConfig } from "../../lib/manifest.js";
-import {
-  KUBB_DEFAULT_MIRRORS,
-  KISSKH_DEFAULT_MIRRORS,
-  OLE_DEFAULT_MIRRORS,
-} from "../../utils/constant.js";
-import {
-  KUBB_HIDDEN_CATALOGS,
-} from "../../source/kubb-catalogs.js";
-import {
-  OLE_HIDDEN_CATALOGS,
-} from "../../source/ole-catalogs.js";
+import { buildManifest, defaultConfig } from "../../lib/manifest.js";
+import { KUBB_HIDDEN_CATALOGS } from "../../source/kubb-catalogs.js";
 import { decodeConfig, getResourceLimitResponse } from "./stremio.js";
 
 const encode = (value: unknown) =>
@@ -21,11 +11,9 @@ const tierConfig = {
   providers: {
     kisskh: {
       mirrors: [
-        "https://kisskh.test",
-        "http://kisskh.test", // insecure but allowed: any http(s) URL is a mirror
-        "https://kisskh.example.evil.com", // a mirror is any http(s) URL: lookalike hosts pass too
-        "https://other.com",
-        "kisskh.test", // no scheme: rejected (the config page adds https://)
+        "https://mirror-a.test",
+        "http://mirror-a.test",
+        "https://mirror-a.example.evil.com",
       ],
       type: ["TVSeries", "Bogus"],
       region: ["Korean", "Atlantis"],
@@ -36,15 +24,9 @@ const tierConfig = {
 };
 
 describe("decodeConfig", () => {
-  it("normalizes mirrors and tier picks", () => {
+  it("normalizes tier picks and discards any user-supplied mirrors", () => {
     const config = decodeConfig(encode(tierConfig));
     expect(config.providers.kisskh).toEqual({
-      mirrors: [
-        "https://kisskh.test",
-        "http://kisskh.test",
-        "https://kisskh.example.evil.com",
-        "https://other.com",
-      ],
       // No order given: the canonical tier order
       order: ["type", "region", "status", "update"],
       type: ["TVSeries"],
@@ -52,6 +34,7 @@ describe("decodeConfig", () => {
       status: ["Completed"],
       update: ["Last Update"],
     });
+    expect(config.providers.kisskh).not.toHaveProperty("mirrors");
     expect(config.catalog).toEqual([Provider.KISSKH]);
     expect(config.stream).toEqual([Provider.KISSKH]);
     expect(config.catalogs).toContain("kisskh.series.TVSeries");
@@ -59,25 +42,27 @@ describe("decodeConfig", () => {
     expect(config.catalogs).toContain("kisskh.series.Search");
   });
 
-  it("deduplicates mirrors, keeping the first occurrence's form", () => {
+  it("never echoes old user-supplied mirrors into the manifest or embedded config", () => {
+    const sentinel = "https://mirror-a.test";
     const config = decodeConfig(
       encode({
         providers: {
           kisskh: {
-            mirrors: [
-              "https://KissKh.TEST/",
-              "https://kisskh.test", // same mirror, different case: dropped
-              "https://kisskh.test/", // same mirror, trailing slash: dropped
-              "https://kisskh2.test",
-            ],
+            mirrors: [sentinel],
+            type: ["TVSeries"],
+            region: ["Korean"],
+            status: [],
+            update: [],
           },
         },
       }),
     );
-    expect(config.providers.kisskh?.mirrors).toEqual([
-      "https://KissKh.TEST/",
-      "https://kisskh2.test",
-    ]);
+    const manifest = buildManifest(config);
+    expect(JSON.stringify(manifest)).not.toContain(sentinel);
+    const embedded = JSON.parse(
+      Buffer.from(manifest.config![0]!.default ?? "", "base64url").toString("utf-8"),
+    );
+    expect(embedded.providers.kisskh).not.toHaveProperty("mirrors");
   });
 
   it("keeps a picked zh language and reads absent, invalid or legacy values as en", () => {
@@ -100,9 +85,8 @@ describe("decodeConfig", () => {
     const config = decodeConfig(
       encode({
         providers: {
-          kisskh: { mirrors: [], type: ["TVSeries"], region: [], status: [], update: [] },
+          kisskh: { mirrors: ["https://ignored.test"], type: ["TVSeries"], region: [], status: [], update: [] },
           ole: {
-            mirrors: ["api.ole.test"], // no scheme: the page would add https://
             type: ["Movies", "TVSeries"],
             region: ["Korean", "午夜影院"],
             update: ["Popular"],
@@ -111,8 +95,6 @@ describe("decodeConfig", () => {
       }),
     );
     expect(config.providers.ole).toEqual({
-      mirrors: [],
-      // No order given: the canonical tier order
       order: ["type", "region", "update"],
       type: ["Movies", "TVSeries"],
       region: ["Korean"],
@@ -124,7 +106,6 @@ describe("decodeConfig", () => {
     expect(config.catalogs).toContain("ole.series.TVSeries");
     expect(config.catalogs).toContain("ole.movie.Korean");
     expect(config.catalogs).toContain("ole.series.Search");
-    // kisskh catalogs survive the merge
     expect(config.catalogs).toContain("kisskh.series.TVSeries");
   });
 
@@ -134,7 +115,6 @@ describe("decodeConfig", () => {
         order: ["ole", "bogus", "kisskh"],
         providers: {
           kisskh: {
-            mirrors: [],
             order: ["region", "type", "status", "update"],
             type: ["TVSeries"],
             region: ["Korean"],
@@ -142,7 +122,6 @@ describe("decodeConfig", () => {
             update: [],
           },
           ole: {
-            mirrors: [],
             type: ["Movies"],
             region: [],
             update: [],
@@ -151,8 +130,6 @@ describe("decodeConfig", () => {
       }),
     );
     expect(config.catalog).toEqual([Provider.OLE, Provider.KISSKH]);
-    // 欧乐 rows first, kisskh region rows before its type rows, hidden
-    // search rows last within each provider
     expect(config.catalogs).toEqual([
       "ole.movie.Movies",
       "ole.series.Search",
@@ -168,10 +145,10 @@ describe("decodeConfig", () => {
   it("appends providers missing from the order after the named ones", () => {
     const config = decodeConfig(
       encode({
-        order: ["OLE"], // case-insensitive; kisskh missing: appended after
+        order: ["OLE"],
         providers: {
-          kisskh: { mirrors: [], type: ["TVSeries"], region: [], status: [], update: [] },
-          ole: { mirrors: [], type: ["TVSeries"], region: [], update: [] },
+          kisskh: { type: ["TVSeries"], region: [], status: [], update: [] },
+          ole: { type: ["TVSeries"], region: [], update: [] },
         },
       }),
     );
@@ -183,7 +160,6 @@ describe("decodeConfig", () => {
       encode({
         providers: {
           ole: {
-            mirrors: [],
             type: ["__all__"],
             region: ["__all__"],
             update: ["__all__"],
@@ -198,19 +174,20 @@ describe("decodeConfig", () => {
   });
 
   it("decodes base64url configs (the config page emits url-safe base64)", () => {
-    // The page emits base64url so a config can never split the URL path;
-    // decodeConfig accepts both alphabets
     const config64 = Buffer.from(
       JSON.stringify({
         providers: {
-          ole: { mirrors: [], type: ["TVSeries"], region: ["Korean"], update: [] },
+          ole: { type: ["TVSeries"], region: ["Korean"], update: [] },
         },
       }),
       "utf-8",
     ).toString("base64url");
     expect(config64).not.toMatch(/[+/=]/);
     const config = decodeConfig(config64);
-    expect(config.providers.ole).toMatchObject({ type: ["TVSeries"], region: ["Korean"] });
+    expect(config.providers.ole).toMatchObject({
+      type: ["TVSeries"],
+      region: ["Korean"],
+    });
     expect(config.catalog).toEqual([Provider.OLE]);
   });
 
@@ -222,7 +199,6 @@ describe("decodeConfig", () => {
       Provider.KUBB,
     ]);
     expect(fallback.catalogs.length).toBeGreaterThan(0);
-    // Valid JSON of the wrong shape falls back to the default catalogs
     const wrongShape = decodeConfig(encode("just a string"));
     expect(wrongShape.providers.kisskh).toBeDefined();
     expect(wrongShape.providers.ole).toBeDefined();
@@ -232,7 +208,6 @@ describe("decodeConfig", () => {
       Provider.OLE,
       Provider.KUBB,
     ]);
-    // Deeply nested JSON that crashes JSON.parse is caught like any other
     let deep: Record<string, unknown> = { value: 1 };
     for (let i = 0; i < 100000; i++) deep = { nested: deep };
     const crashed = decodeConfig(encode(deep));
@@ -240,17 +215,11 @@ describe("decodeConfig", () => {
   });
 
   it("decodes the saved default-config link into the built-in defaultConfig", () => {
-    // The link the deployment owner saved as lumix's default: a fresh config
-    // page and the unconfigured manifest must serve exactly this selection,
-    // so decodeConfig has to reproduce defaultConfig from it. The mirror
-    // lists come from the same constants the page pre-fills from (public.ts
-    // injects them into the page), so the link and the constants cannot drift.
     const savedLink = {
       language: "en",
       order: ["kisskh", "ole", "kubb"],
       providers: {
         kisskh: {
-          mirrors: KISSKH_DEFAULT_MIRRORS,
           order: ["update", "type", "region", "status"],
           type: ["TVSeries", "Movies"],
           region: ["Korean", "Chinese", "US"],
@@ -258,14 +227,12 @@ describe("decodeConfig", () => {
           update: ["Last Update"],
         },
         ole: {
-          mirrors: OLE_DEFAULT_MIRRORS,
           order: ["type", "region", "update"],
           type: ["TVSeries", "Movies", "Variety", "ShortDrama"],
           region: ["Chinese", "Hongkong", "US"],
           update: [],
         },
         kubb: {
-          mirrors: KUBB_DEFAULT_MIRRORS,
           order: ["type", "region", "year", "quality", "sort"],
           type: ["TVSeries", "Movies"],
           region: ["Chinese", "Hongkong"],
@@ -281,18 +248,9 @@ describe("decodeConfig", () => {
     expect(config.catalogs).toEqual(defaultConfig.catalogs);
     expect(config.catalog).toEqual(defaultConfig.catalog);
     expect(config.stream).toEqual(defaultConfig.stream);
-    expect(config.providers.kisskh).toEqual({
-      ...defaultConfig.providers.kisskh,
-      mirrors: KISSKH_DEFAULT_MIRRORS,
-    });
-    expect(config.providers.ole).toEqual({
-      ...defaultConfig.providers.ole,
-      mirrors: OLE_DEFAULT_MIRRORS,
-    });
-    expect(config.providers.kubb).toEqual({
-      ...defaultConfig.providers.kubb,
-      mirrors: KUBB_DEFAULT_MIRRORS,
-    });
+    expect(config.providers.kisskh).toEqual(defaultConfig.providers.kisskh);
+    expect(config.providers.ole).toEqual(defaultConfig.providers.ole);
+    expect(config.providers.kubb).toEqual(defaultConfig.providers.kubb);
   });
 
   it("keeps only known kisskh catalogs from legacy flat configs", () => {
@@ -322,7 +280,6 @@ describe("decodeConfig", () => {
         order: ["kubb"],
         providers: {
           kubb: {
-            mirrors: ["https://kubb.test"],
             type: ["TVSeries", "Bogus"],
             region: ["Chinese", "Atlantis"],
             year: ["ThisYear"],
@@ -333,7 +290,6 @@ describe("decodeConfig", () => {
       }),
     );
     expect(config.providers.kubb).toEqual({
-      mirrors: ["https://kubb.test"],
       order: ["type", "region", "year", "quality", "sort"],
       type: ["TVSeries"],
       region: ["Chinese"],
@@ -353,12 +309,10 @@ describe("decodeConfig", () => {
       ...KUBB_HIDDEN_CATALOGS,
     ]);
   });
-
 });
+
 describe("getResourceLimitResponse", () => {
   it("returns an empty subtitle list instead of a placeholder track", () => {
-    // A placeholder track would be parsed as a real subtitle by players
-    // and render nothing
     const response = getResourceLimitResponse(
       "subtitles",
       "Too Many Requests\nRetry after 30 seconds",

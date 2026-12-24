@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KisskhScraper } from "./kisskh.js";
 import { Provider } from "../utils/config.js";
-import { KISSKH_DEFAULT_MIRRORS } from "../utils/constant.js";
+import { providerSourceUrls } from "../service/source-resolver.js";
 import { tmdb } from "./tmdb.js";
 
 const axiosGet = vi.hoisted(() =>
@@ -142,7 +142,7 @@ describe("getCatalog", () => {
     ]);
     const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
     expect(url).toContain(
-      `${KISSKH_DEFAULT_MIRRORS[0]}/api/DramaList/List?page=1`,
+      `${providerSourceUrls(Provider.KISSKH)[0]}/api/DramaList/List?page=1`,
     );
   });
 });

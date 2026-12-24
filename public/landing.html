@@ -15,7 +15,7 @@
     </meta>
     <meta name="twitter:title" content="lumix">
     <meta name="twitter:description"
-        content="Stream dramas, series and movies. Choose your mirrors and Explore categories.">
+        content="Stream dramas, series and movies. Choose providers and Explore categories.">
     </meta>
     <link rel="icon" type="image/svg+xml" href="/img/lumix.svg">
     <link rel="icon" type="image/x-icon" href="/img/lumix.ico">
@@ -43,6 +43,11 @@
         <!-- Configure -->
         <form id="configureForm">
             <section class="configure">
+                <!-- Startup source status: sanitized, no addresses or labels -->
+                <div class="sources-warning" id="sources-warning" role="alert" hidden>
+                    <p class="sources-warning-title" data-i18n="sourcesWarningTitle">Source configuration problem</p>
+                    <p class="hint" id="sources-warning-detail"></p>
+                </div>
                 <!-- Language: page text and the catalog names this config produces -->
                 <fieldset class="config-group" id="language-group">
                     <legend data-i18n="language">Language</legend>
@@ -72,23 +77,6 @@
                 <!-- kisskh section -->
                 <div class="provider-section" id="panel-kisskh" data-provider="kisskh">
                     <h4 class="provider-name">kisskh</h4>
-                    <!-- Mirrors: an ordered fallback list, first is tried first -->
-                    <fieldset class="config-group" id="kisskh-mirrors-group">
-                        <legend data-i18n="mirrors">Mirrors</legend>
-                        <p class="hint" data-i18n="mirrorsHint">At least one required · tried top to bottom ·
-                            failed mirrors are retried after 10 min</p>
-                        <ol class="order-list" id="kisskh-mirror-order"></ol>
-                        <p class="hint" id="kisskh-mirror-more-label" hidden data-i18n="moreMirrors">More mirrors · tap to add as a fallback</p>
-                        <div class="chip-grid" id="kisskh-mirror-more"></div>
-                        <div class="mirror-add">
-                            <input type="text" id="kisskh-mirror-input" placeholder="kisskh.example.gg"
-                                autocomplete="off" inputmode="url" aria-label="Add a custom mirror URL"
-                                data-i18n-aria="mirrorInputAria">
-                            <button type="button" class="paste-btn" data-target="kisskh-mirror-input" data-i18n="paste">Paste</button>
-                            <button type="button" id="kisskh-mirror-add-btn" class="copy-btn" data-i18n="add">Add</button>
-                        </div>
-                        <p class="hint mirror-error" id="kisskh-mirror-error" role="alert" hidden></p>
-                    </fieldset>
 
                     <!-- Tiers: an ordered pick list per tier — the row order (and the
                        group order above) is the catalog order Stremio displays -->
@@ -159,22 +147,6 @@
                 <!-- ole (欧乐) section -->
                 <div class="provider-section" id="panel-ole" data-provider="ole" hidden>
                     <h4 class="provider-name">欧乐</h4>
-                    <fieldset class="config-group" id="ole-mirrors-group">
-                        <legend data-i18n="apiHosts">API hosts</legend>
-                        <p class="hint" data-i18n="hostsHint">At least one required · tried top to bottom ·
-                            failed hosts are retried after 10 min</p>
-                        <ol class="order-list" id="ole-mirror-order"></ol>
-                        <p class="hint" id="ole-mirror-more-label" hidden data-i18n="moreHosts">More hosts · tap to add as a fallback</p>
-                        <div class="chip-grid" id="ole-mirror-more"></div>
-                        <div class="mirror-add">
-                            <input type="text" id="ole-mirror-input" placeholder="{{OLE_HOST}}"
-                                autocomplete="off" inputmode="url" aria-label="Add a custom API host URL"
-                                data-i18n-aria="hostInputAria">
-                            <button type="button" class="paste-btn" data-target="ole-mirror-input" data-i18n="paste">Paste</button>
-                            <button type="button" id="ole-mirror-add-btn" class="copy-btn" data-i18n="add">Add</button>
-                        </div>
-                        <p class="hint mirror-error" id="ole-mirror-error" role="alert" hidden></p>
-                    </fieldset>
 
                     <!-- Tiers: an ordered pick list per tier — the row order (and the
                        group order above) is the catalog order Stremio displays -->
@@ -229,22 +201,6 @@
                 <!-- 酷播 section -->
                 <div class="provider-section" id="panel-kubb" data-provider="kubb" hidden>
                     <h4 class="provider-name">酷播</h4>
-                    <fieldset class="config-group" id="kubb-mirrors-group">
-                        <legend data-i18n="apiHosts">API hosts</legend>
-                        <p class="hint" data-i18n="hostsHint">At least one required · tried top to bottom ·
-                            failed hosts are retried after 10 min</p>
-                        <ol class="order-list" id="kubb-mirror-order"></ol>
-                        <p class="hint" id="kubb-mirror-more-label" hidden data-i18n="moreHosts">More hosts · tap to add as a fallback</p>
-                        <div class="chip-grid" id="kubb-mirror-more"></div>
-                        <div class="mirror-add">
-                            <input type="text" id="kubb-mirror-input" placeholder="{{KUBB_HOST}}"
-                                autocomplete="off" inputmode="url" aria-label="Add a custom API host URL"
-                                data-i18n-aria="hostInputAria">
-                            <button type="button" class="paste-btn" data-target="kubb-mirror-input" data-i18n="paste">Paste</button>
-                            <button type="button" id="kubb-mirror-add-btn" class="copy-btn" data-i18n="add">Add</button>
-                        </div>
-                        <p class="hint mirror-error" id="kubb-mirror-error" role="alert" hidden></p>
-                    </fieldset>
 
                     <!-- Tiers: an ordered pick list per tier — the row order (and the
                        group order above) is the catalog order Stremio displays -->
@@ -327,6 +283,7 @@
                         <div class="chip-grid" id="kubb-sort-more"></div>
                     </fieldset>
                 </div>
+
             </section>
         </form>
 
@@ -355,9 +312,7 @@
     </div>
 
     <span style="display: none;" id="defaultConfig">{{DEFAULT_CONFIG}}</span>
-    <script type="application/json" id="defaultMirrors">{{DEFAULT_MIRRORS}}</script>
-    <script type="application/json" id="oleDefaultMirrors">{{OLE_DEFAULT_MIRRORS}}</script>
-    <script type="application/json" id="kubbDefaultMirrors">{{KUBB_DEFAULT_MIRRORS}}</script>
+    <script type="application/json" id="sourcesStatus">{{SOURCES_STATUS}}</script>
     <script type="application/json" id="tmdbCredit">{{TMDB_CREDIT}}</script>
     <script src="/js/landing.js?v={{JS_HASH}}"></script>
 </body>

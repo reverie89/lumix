@@ -9,19 +9,6 @@ const booleanFlag = (defaultValue: boolean) =>
     .default(defaultValue ? "true" : "false")
     .transform((value) => value === "true" || value === "1");
 
-// Comma-separated string list ("a, b, c"); entries are trimmed, empties
-// dropped, and a bare var ("" → undefined, see `cleaned`) parses as []
-const stringList = z
-  .string()
-  .transform((str) =>
-    str
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean),
-  )
-  .pipe(z.array(z.string()))
-  .default([]);
-
 const envSchema = z.object({
   // Optional: TMDB enriches catalogs and metas with artwork/descriptions.
   // Leave empty to skip the TMDB feature entirely (kisskh data is used as-is)
@@ -35,14 +22,6 @@ const envSchema = z.object({
     .transform((str) => JSON.parse(str))
     .pipe(z.array(z.string()))
     .default(["uncut", "uncut version", "uncut ver."]),
-
-  // Provider mirror defaults (comma-separated http(s) URLs): served to the
-  // config page's mirror rows and used when a config carries no mirrors
-  KISSKH_MIRRORS: stringList,
-  OLE_HOSTS: stringList,
-  // kubb (酷播) API host families — the scraper derives m10./rankv21./static.
-  // subdomains from each entry (the site root serves m10.<family> etc.)
-  KUBB_HOSTS: stringList,
 
   // Server configuration
   // Rate-limit keys come from x-forwarded-for/cf-connecting-ip; set false to

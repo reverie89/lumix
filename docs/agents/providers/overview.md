@@ -1,9 +1,9 @@
 # Providers
 
-Provider mechanics, catalogs, mirrors, hosts and the provider contract.
-Read this before editing `src/source/` or adding/removing a provider.
+Provider mechanics, catalogs, deployment sources, hosts and the provider
+contract. Read this before editing `src/source/` or adding/removing a provider.
 Server layout lives in [../../architecture.md](../../architecture.md);
-page-side mirror UX is in
+page-side UX is in
 [../config-page/overview.md](../config-page/overview.md); agent rules are in
 [../../../AGENTS.md](../../../AGENTS.md).
 
@@ -45,58 +45,48 @@ defaults off; ole/kubb rows are already type-filtered upstream.
 
 `isKisskhHost` (`src/utils/format.ts`, second-level label rule) classifies
 hosts for the axios client selection (`src/utils/axios.ts`: kisskh-domain
-mirrors get the no-redirect client; ole and kubb hosts use the default
-client) — it does not validate user mirrors (`isMirrorUrl`, same file: a
-mirror is any http(s) URL). Subtitles are separate:
+sources get the no-redirect client; ole and kubb hosts use the default
+client) — it does not validate deployment sources (`isSourceUrl`, same file:
+a source is any http(s) URL). Subtitles are separate:
 `isSubtitleSourceHost` (`kisskh-catalogs.ts`) owns the static `/subtitle`
 allowlist, its tests pin the tricky cases (a lookalike host built on an
-allowlisted domain must not pass), and other-host origins are admitted at runtime via the
-seen-subtitle-origin registry in `kisskh.ts`. ole, kubb and maccms serve no
-subtitle files (subs are hardcoded into the stream upstream) — their
-`getSubtitles` return `[]`.
+allowlisted domain must not pass), and other-host origins are admitted at
+runtime via the seen-subtitle-origin registry in `kisskh.ts`. ole and kubb
+serve no external subtitle files — their `getSubtitles` return `[]`.
 
-## Mirrors
+## Deployment sources
 
-kisskh has no single canonical domain; ole's picks are its API hosts (not
-web mirrors); a kubb pick names a host family root or one of its subdomains
-— `kubbFamily` in `src/source/kubb.ts` derives the
-m10./rankv21./static./www. spellings. Mirror and source defaults are a deployment setting: `KISSKH_SOURCES` /
-`OLE_SOURCES` / `KUBB_SOURCES` / `MACCMS_SOURCES` in env, comma-separated
-`label=url` entries (bare URLs keep the provider/hostname fallback label).
-Valid URLs are filtered through `isMirrorUrl` and deduplicated per provider
-by normalized source key into `SOURCE_LABELS` maps and `*_DEFAULT_MIRRORS` in
-`src/utils/constant.ts`; URL lists are injected into the config page by
-`public.ts` while labels stay server-side for stream rows. An empty env means
-no default mirrors. Mirrors in
-[../config-page/overview.md](../config-page/overview.md) govern the
-page-side UX. The page and `normalizeConfig` deduplicate picks (case- and
-trailing-slash-insensitive, first occurrence wins). `MirrorFailover`
-(`src/service/mirror-failover.ts`) owns the per-origin success/fail memory and
-selection algorithm, and its tests pin it. Read paths walk the picked mirrors
-in the user's chosen order through `BaseProvider.tryMirrors`: catalog, detail
-and meta, search and kisskh subtitles retry each configured mirror with a
-mirror-scoped config (`configForMirror`) and return the first non-null result.
-A failed mirror is logged and skipped, rate-limit errors propagate only after
-every mirror is tried, and all-mirror failures preserve the caller's existing
-detail error or empty result. Ole's `getApi` and Kubb's signed API calls loop
-their configured hosts/families the same way; Kubb fetches each family's page
-cert independently and retries a signature rejection once per family. Stream
-generation tries every picked mirror/family in order, labels each distinct
-resolved URL with its configured source label (or normalized hostname when
-unmapped), skips failing mirrors, and deduplicates identical URLs.
+Provider sources are deployment-only and server-private: the operator mounts
+the YAML file at `/app/sources.yaml` (see `sources.example.yaml`). The file
+contains a `providers` map; each mirror
+provider has an optional operator `label` naming the mirror set and an
+ordered `mirrors` list of base URLs. Source addresses and labels never appear
+on the config page, manifest or public stream rows, and users cannot add or
+override sources from their configuration. A provider block's presence
+enables that provider; disabling a provider suppresses all its outbound
+source use.
 
-maccms is stream-only: it has no catalogs, tiers or provider-scoped ids and
-is registered for `Prefix.IMDB` / `Prefix.TMDB` only. Its picks are full
-MacCMS API bases (e.g. `https://source-a.example/api.php/provide/vod/`),
-searched in order across every configured base; every confidently matching
-row (language variants included) contributes its detail row's playable
-`vod_play_from` groups. Direct `.m3u8` source groups win, share/play pages
-are resolved by extracting their embedded playlist URL, and the signed query
-is preserved in the DB stream row. Each stream is labelled with its source
-name, language suffix and (when a row has several playable groups) group
-name; identical resolved URLs are deduplicated. The provider-content row is
-persisted before the stream row (the stream FK requires it), keyed on the
-inbound content id because no provider-scoped id exists.
+`src/service/source-resolver.ts` is the single source authority. It loads and
+validates the YAML once at startup (missing file means no sources; malformed
+YAML or schema fails fast), filters entries through `isSourceUrl`,
+deduplicates per provider by normalized key preserving the first occurrence,
+and exposes ordered URLs to scrapers:
+
+- kisskh and ole: normalized hostname without `www.` (`sourceHostKey`);
+- kubb: host family with the derived API subdomain prefix stripped
+  (`kubbHostKey`).
+
+`public.ts` never receives source values. `BaseProvider.trySources` walks a
+provider's deployment sources in configured order, skips failures, propagates
+a rate-limit error only after every source is tried, and leaves all-failure
+behavior to the caller. `MirrorFailover` (`src/service/mirror-failover.ts`)
+owns per-origin health memory and its tests pin the selection algorithm.
+Catalog, search, meta and kisskh subtitles retry through it; kubb fetches
+each family's page cert independently and re-signs once per family. Stream
+generation tries every deployment source in order, skips failing sources and
+deduplicates identical resolved playback URLs. Deployment labels and
+hostnames are never used as public stream names or group keys; every stream
+row uses the provider's public display label.
 
 Signing credentials are per provider and never user-facing: ole's `_vv` is
 a pure function of the timestamp (`vvParam`); kisskh derives its per-request
@@ -109,9 +99,10 @@ cached, and dropped for a single re-signed retry when the API answers
 ## Provider contract and vocabulary
 
 The abstract `BaseProvider` (`src/source/provider.ts`) owns the shared
-stream template; a scraper implements the catalog/meta/subtitle methods
-plus the stream hooks, with `getMeta`/`getSubtitles` taking the optional
-`config` for per-user mirrors. `getMeta` resolves its provider detail id
+stream template and source retry helper; a scraper implements the
+catalog/meta/subtitle methods plus the stream hooks, with
+`getMeta`/`getSubtitles` still accepting the optional `config` for language
+and enablement context, not per-user sources. `getMeta` resolves its provider detail id
 through `BaseProvider.resolveDetailId` (the content's provider id when
 present, otherwise a title search) and returns `null` when the provider has
 no match; handler fallthrough and returned-meta ids live in
@@ -122,11 +113,11 @@ from catalogs; catalogs and streams remain config-gated. `Provider`/`Prefix`/`Us
 
 ### Adding a provider
 
-A new scraper class + (for catalog providers) a `*-catalogs.ts` +
-`Provider`/`Prefix` enum entries + a settings type in `config.ts` + defaults
-in `manifest.ts` + a color-coded config-page section (`landing.html`,
-`landing.js`, a `style.css` accent) + its mirror env var with the `public.ts`
-injection. A stream-only provider skips the catalogs file and tier widgets;
-its `normalizeConfig` block contributes to `stream` only. Removing a provider
-is a **purge** — see "Purge, don't deprecate" in
+A new scraper class + a `*-catalogs.ts` + `Provider`/`Prefix` enum entries +
+a settings type in `config.ts` + defaults in `manifest.ts` + a color-coded
+config-page section (`landing.html`, `landing.js`, a `style.css` accent) +
+its source entry in `sources.example.yaml` and the source resolver's
+provider map. A stream-only provider skips the catalogs file and tier
+widgets; its `normalizeConfig` block contributes to `stream` only. Removing a
+provider is a **purge** — see "Purge, don't deprecate" in
 [../../../AGENTS.md](../../../AGENTS.md).

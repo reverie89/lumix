@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetaDetail } from "@stremio-addon/sdk";
 import { OleScraper, vvParam } from "./ole.js";
 import { Provider } from "../utils/config.js";
-import { OLE_DEFAULT_MIRRORS } from "../utils/constant.js";
+import { providerSourceUrls } from "../service/source-resolver.js";
 
 const axiosGet = vi.hoisted(() =>
   vi.fn((..._args: unknown[]) => null as unknown),
@@ -149,10 +149,9 @@ describe("getCatalog", () => {
       poster: "https://static.olelive.com/upload/vod/a.jpg_384x560.jpg",
     });
     const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
-    // The catalog walks the config's mirrors, falling back to the env-driven
-    // deployment default (vitest pins a synthetic host in vitest.config.ts)
+    // The catalog walks the synthetic deployment source fixture.
     expect(url).toContain(
-      `${OLE_DEFAULT_MIRRORS[0]}/v1/pub/vod/list/true/3/0/0/2/0/0/update/1/16?_vv=`,
+      `${providerSourceUrls(Provider.OLE)[0]}/v1/pub/vod/list/true/3/0/0/2/0/0/update/1/16?_vv=`,
     );
     expect(url).toMatch(/_vv=[0-9a-f]{32}$/);
   });

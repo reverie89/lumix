@@ -128,10 +128,10 @@ rewrite unrelated code outside task scope.
   bottom of the graph. Constants a util needs live in
   `src/utils/constant.ts`.
 - Env vars are server deployment settings only — including `TMDB_API_KEY`.
-  Anything per-user (mirrors, categories) belongs in the config page, never
-  in env. New flags that users will write as `FLAG=false` must use the
-  strict `booleanFlag` zod parser (`z.coerce.boolean` treats `"false"` as
-  true).
+  Per-user choices (categories, provider order) belong in the config page,
+  never in env; provider sources live in the server-private `sources.yaml`.
+  New flags that users will write as `FLAG=false` must use the strict
+  `booleanFlag` zod parser (`z.coerce.boolean` treats `"false"` as true).
 
 ## Config Page Guidelines
 
@@ -150,9 +150,10 @@ rewrite unrelated code outside task scope.
   README examples, docs, tests or fixtures. Use non-identifying placeholder
   hosts (e.g. `source-a.example`, `mirror-a.test`) and opaque source labels
   (e.g. `A`, `B`) that do not name a provider, source, or region; real source
-  values live in `.env` only. Functional upstream constants required by
-  provider code and provider host-classification tests are the only
-  exceptions.
+  values live only in the gitignored server-private `sources.yaml` (mounted
+  at `/app/sources.yaml` in the container). Functional upstream constants
+  required by provider code
+  and provider host-classification tests are the only exceptions.
 - There is no server-side user storage; do not add any.
 - Do not log secrets, authorization headers, or user-identifying URLs.
 

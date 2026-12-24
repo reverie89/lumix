@@ -8,7 +8,6 @@ import {
   type KubbCert,
 } from "./kubb.js";
 import { Provider } from "../utils/config.js";
-import { KUBB_DEFAULT_MIRRORS } from "../utils/constant.js";
 
 const axiosGet = vi.hoisted(() =>
   vi.fn((..._args: unknown[]) => null as unknown),
@@ -358,9 +357,8 @@ describe("getCatalog", () => {
       poster: "https://static.kubb.test/upload/video/a.jpg",
     });
     const url = (axiosGet.mock.calls[1]?.[0] ?? "") as string;
-    // The catalog walks the config's mirrors, falling back to the env-driven
-    // deployment default (vitest pins a synthetic host in vitest.config.ts);
-    // the page-cert fetch precedes it
+    // The catalog walks the synthetic deployment source fixture; the
+    // page-cert fetch precedes it
     expect(url).toContain(
       "https://m10.kubb.test/api/list/Search?cinema=1&page=1&size=16&orderby=0&desc=1&cid=0,1,4",
     );

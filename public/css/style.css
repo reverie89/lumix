@@ -231,15 +231,14 @@ p:first-child {
   text-align: left;
 }
 
-/* An unmet requirement (no mirror, a provider with no tier picked — flagging
-   every tier group — or no provider added at all, flagging the provider list
+/* An unmet requirement (a provider with no tier picked — flagging every
+   tier group — or no provider added at all, flagging the provider list
    card) alerts as a rounded red outline plus a red requirement hint, live
    while it stays empty. An individually empty tier is legitimate and never
-   alerts. Outline instead of border so toggling shifts no layout;
-   :first-of-type keeps the alert off the Mirrors group's later hint
-   paragraphs (more mirrors label, mirror-error). No background fill:
-   Chromium carves the legend zone out of a fieldset's paint in every display
-   mode, so any fill would show a dark band at the top of the box */
+   alerts. Outline instead of border so toggling shifts no layout. No
+   background fill: Chromium carves the legend zone out of a fieldset's
+   paint in every display mode, so any fill would show a dark band at the top
+   of the box */
 .config-group.required-alert {
   outline: 2px solid var(--danger);
 }
@@ -291,8 +290,8 @@ p:first-child {
   color: var(--foreground);
 }
 
-/* Ordered lists (mirrors, tier picks, provider order): numbered rows with
-   reorder buttons */
+/* Ordered lists (tier picks, provider order): numbered rows with reorder
+   buttons */
 .order-list {
   list-style: none;
   display: flex;
@@ -360,37 +359,6 @@ p:first-child {
   gap: var(--xxs);
 }
 
-/* Custom mirror input: input and Add button stretch to the same height */
-.mirror-add {
-  display: flex;
-  align-items: stretch;
-  gap: var(--xs);
-  margin-top: var(--xs);
-}
-.mirror-add input {
-  flex: 1;
-  min-width: 0;
-  height: 48px;
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--rounded-md);
-  padding: 0 var(--md);
-  font-size: 1rem;
-}
-.mirror-add input::placeholder {
-  color: var(--secondary-foreground);
-  font-size: 0.95rem;
-}
-/* stretch wins over the shared 44px height so both buttons match the input */
-.mirror-add .copy-btn,
-.mirror-add .paste-btn {
-  height: auto;
-}
-.mirror-error {
-  color: var(--danger);
-  font-weight: 600;
-}
-
 /* Provider sections: one tinted card per added provider, stacked in the
    provider-order list's sequence. Each card resolves --provider-accent from
    the provider tokens, so every accent inside (legend markers, row badges,
@@ -431,15 +399,6 @@ p:first-child {
   border-color: var(--provider-accent);
   background: color-mix(in srgb, var(--provider-accent), transparent 78%);
 }
-.provider-section .copy-btn,
-.provider-section .paste-btn {
-  background: color-mix(in srgb, var(--provider-accent), transparent 75%);
-  border-color: var(--provider-accent);
-}
-.provider-section .copy-btn:hover,
-.provider-section .paste-btn:hover {
-  background: color-mix(in srgb, var(--provider-accent), transparent 55%);
-}
 
 /* The provider list and its add-chips carry each provider's hue, so the list
    reads as the legend for the sections below */
@@ -466,6 +425,20 @@ p:first-child {
 .config-hint {
   color: var(--danger);
   font-weight: 600;
+}
+.sources-warning {
+  border: 2px solid var(--danger);
+  background: color-mix(in srgb, var(--danger), transparent 88%);
+  border-radius: var(--rounded-md);
+  padding: var(--sm) var(--md);
+  margin-top: var(--md);
+}
+.sources-warning-title {
+  color: var(--danger);
+  font-weight: 700;
+}
+.sources-warning .hint {
+  color: var(--foreground);
 }
 
 /* Install */
@@ -502,8 +475,7 @@ p:first-child {
   text-align: left;
 }
 
-.copy-btn,
-.paste-btn {
+.copy-btn {
   background: color-mix(in srgb, var(--accent), transparent 75%);
   height: 44px;
   flex-shrink: 0;
@@ -517,8 +489,7 @@ p:first-child {
   transition: background 0.2s ease;
   white-space: nowrap;
 }
-.copy-btn:hover,
-.paste-btn:hover {
+.copy-btn:hover {
   background: color-mix(in srgb, var(--accent), transparent 55%);
 }
 /* Check-flash state: the button is icon-only, so drop the after-text offset */

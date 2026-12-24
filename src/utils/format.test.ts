@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   formatStreamFilename,
   formatStreamTitle,
-  isMirrorUrl,
+  isSourceUrl,
+  kubbHostKey,
+  sourceHostKey,
 } from "./format.js";
 
 describe("formatStreamTitle", () => {
@@ -43,19 +45,32 @@ describe("formatStreamFilename", () => {
   });
 });
 
-describe("isMirrorUrl", () => {
+describe("isSourceUrl", () => {
   it("accepts any http(s) URL regardless of hostname", () => {
-    expect(isMirrorUrl("https://kisskh.test")).toBe(true);
-    expect(isMirrorUrl("https://kisskh.test/path")).toBe(true);
-    expect(isMirrorUrl("http://mirror.example")).toBe(true);
-    expect(isMirrorUrl("https://api.ole.test")).toBe(true);
-    // Hostnames never matter: a mirror is whatever the user inputs
-    expect(isMirrorUrl("https://kisskh.example.evil.com")).toBe(true);
+    expect(isSourceUrl("https://kisskh.test")).toBe(true);
+    expect(isSourceUrl("https://kisskh.test/path")).toBe(true);
+    expect(isSourceUrl("http://mirror.example")).toBe(true);
+    expect(isSourceUrl("https://api.ole.test")).toBe(true);
+    // Hostnames never matter: a source is whatever the operator supplies
+    expect(isSourceUrl("https://kisskh.example.evil.com")).toBe(true);
   });
 
   it("rejects non-http protocols and garbage", () => {
-    expect(isMirrorUrl("ftp://kisskh.test")).toBe(false);
-    expect(isMirrorUrl("kisskh.test")).toBe(false);
-    expect(isMirrorUrl("not a url")).toBe(false);
+    expect(isSourceUrl("ftp://kisskh.test")).toBe(false);
+    expect(isSourceUrl("kisskh.test")).toBe(false);
+    expect(isSourceUrl("not a url")).toBe(false);
+  });
+});
+
+describe("source keys", () => {
+  it("normalizes hostnames and kubb families", () => {
+    expect(sourceHostKey("https://www.Source-A.example/path")).toBe(
+      "source-a.example",
+    );
+    expect(kubbHostKey("https://m10.mirror-a.example")).toBe("mirror-a.example");
+    expect(kubbHostKey("https://rankv21.mirror-a.example")).toBe(
+      "mirror-a.example",
+    );
+    expect(sourceHostKey("not a url")).toBeNull();
   });
 });

@@ -1,6 +1,3 @@
-import { ENV } from "./env.js";
-import { isMirrorUrl } from "./format.js";
-
 // The short brand token Stremio-facing strings share: catalog names
 // ("[L/kisskh] …"), stream rows ("L/kisskh") and rate-limit rows ("⏱️L …").
 export const SHORT_NAME = "L";
@@ -20,37 +17,18 @@ export const BROWSER_HEADERS: Record<string, string> = {
 };
 
 // kisskh serves subtitles and HLS streams from its own CDN rather than the
-// mirrors (sub.cdnvideo11.shop, hlsNN.cdnvideo11.shop)
+// sources (sub.cdnvideo11.shop, hlsNN.cdnvideo11.shop)
 export const KISSKH_CDN_DOMAIN = "cdnvideo11.shop";
 
-// Deployment defaults for the kisskh mirrors a user can pick from on the
-// config page (KISSKH_MIRRORS in .env). They also serve as the candidates
-// when a config carries no mirrors (default traffic). Entries that aren't
-// valid mirror URLs are dropped; users may add further *.kisskh.* mirrors
-// in their config — any http(s) URL is accepted.
-export const KISSKH_DEFAULT_MIRRORS = ENV.KISSKH_MIRRORS.filter(isMirrorUrl);
-
-// How long a mirror failure stays counted (shared by every provider's
-// failover window). After this the mirror is probed again and reclaims its
-// user-chosen fallback position once it recovers.
+// How long a source failure stays counted (shared by every provider's
+// failover window). After this the source is probed again and reclaims its
+// configured fallback position once it recovers.
 export const MIRROR_FAIL_TTL_MS = 10 * 60 * 1000;
 
 // Boot warming pauses this long between catalog page fetches — one board
 // page every few seconds keeps the warm-up a trickle upstream instead of
 // a burst (see warmCache in server.ts)
 export const WARM_PAGE_DELAY_MS = 3 * 1000;
-
-// ole (欧乐) serves everything through one JSON API host (OLE_HOSTS
-// in .env) — the web mirrors never see addon traffic.
-// Kept configurable like the kisskh mirrors so a rotated host can be added
-// from the config page.
-export const OLE_DEFAULT_MIRRORS = ENV.OLE_HOSTS.filter(isMirrorUrl);
-
-// kubb (酷播) serves its JSON API from the m10./rankv21. subdomains of each
-// host family named in KUBB_HOSTS (the site roots run byte-identical APIs)
-// and posters from static.<family>. Kept configurable
-// like the ole hosts so a rotated family can be added from the config page.
-export const KUBB_DEFAULT_MIRRORS = ENV.KUBB_HOSTS.filter(isMirrorUrl);
 
 // 中文 display labels for tier options. kisskh and ole share one English
 // option vocabulary (see kisskh-catalogs.ts / ole-catalogs.ts), so one

@@ -11,15 +11,16 @@ the env file; without it the providers' own data is used).
 # How to use
 
 - The default config serves every provider's catalogs and streams.
-- On the config page you can remove or reorder catalog providers and pick
-  their Explore categories.
+- On the config page you can enable, remove or reorder catalog providers and
+  pick their Explore categories.
+- Sources are supplied by the server — there is nothing to enter.
 - Switch the page and your Stremio catalogs to Chinese with **中文** at the top.
 
 ## Directly from the website
 
 1. Open your deployment's landing page (a local server uses
    [http://localhost:55913](http://localhost:55913)).
-2. Choose providers and Explore categories.
+2. Choose providers, their order and Explore categories.
 3. Install with your preferred method.
 
 # Self-host / Development
@@ -38,15 +39,6 @@ services:
     environment: # more info in .env.example
       ## Timezone for log timestamps (IANA name); a bare container defaults to UTC
       # - TZ=Asia/Shanghai
-
-      # Provider sources — the addon runs without them, but end users get nothing
-      # to watch until these hold working values
-      ## kisskh mirrors served to the config page and used when a config carries no mirrors (comma-separated http(s) URLs, tried in order) | none
-      - KISSKH_MIRRORS=
-      ## 欧乐 API hosts served to the config page (comma-separated http(s) URLs) | none
-      - OLE_HOSTS=
-      ## 酷播 API host families served to the config page (comma-separated http(s) URLs) | none
-      - KUBB_HOSTS=
 
       ## The Movie Database (TMDB) Read Only Access Token. Enriches catalogs and
       ## metas with artwork/descriptions; leave empty to skip the TMDB feature
@@ -111,6 +103,9 @@ services:
       # Boolean flags accept true/false/1/0; leaving a var empty applies the default shown after "|"
     volumes:
       - data:/app/data # persists ./data/lumix.db
+      # Server-private provider sources: copy sources.example.yaml to
+      # sources.yaml and replace the placeholder hosts; missing boots degraded.
+      - ./sources.yaml:/app/sources.yaml:ro
     restart: unless-stopped
 volumes:
   data:
@@ -124,14 +119,18 @@ docker run -d \
   -p 55913:55913 \
   --env-file .env \
   --volume ./data:/app/data \
+  --volume ./sources.yaml:/app/sources.yaml:ro \
   --restart unless-stopped \
   ghcr.io/reverie89/lumix:latest
 ```
 
 - All env vars are optional; the `|` comment shows the default. Set
   `TMDB_API_KEY` for TMDB artwork and descriptions.
-- Provider source addresses are set with `KISSKH_MIRRORS`, `OLE_HOSTS` and
-  `KUBB_HOSTS`; see the compose example above.
+- Provider sources and labels live only in the server-private
+  `/app/sources.yaml` (see `sources.example.yaml`). Config links carry just
+  language, enabled provider order and catalog tiers; a legacy `mirrors` field
+  is ignored. Playback is the only visible source detail: a returned stream URL
+  may expose the hostname Stremio has to contact.
 - The public port is always `55913`; data lives at `./data/lumix.db` (mount
   `/app/data` in Docker).
 - `INTERNAL_PORT` enables the private visit log and dashboard. Never expose

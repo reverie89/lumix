@@ -1,0 +1,19 @@
+# Provider deployment sources, server-private: read at startup and never
+# exposed on the config page, manifest or stream rows. Copy to sources.yaml
+# (gitignored) and replace the placeholder hosts; mount it read-only at
+# /app/sources.yaml.
+providers:
+  # Mirror providers: equivalent upstream mirrors tried in order (failover).
+  kisskh:
+    label: kisskh
+    mirrors:
+      - https://source-a.example
+      - https://source-b.example
+  ole:
+    label: 欧乐
+    mirrors:
+      - https://source-a.example
+  kubb:
+    label: 酷播
+    mirrors:
+      - https://source-a.example

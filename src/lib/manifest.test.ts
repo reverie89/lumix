@@ -42,8 +42,11 @@ describe("buildManifest name", () => {
   });
 
   it("lists every provider in the default manifest", () => {
-    expect(buildManifest().name).toBe("lumix / kisskh | 欧乐 | 酷播");
+    expect(buildManifest().name).toBe(
+      "lumix / kisskh | 欧乐 | 酷播",
+    );
   });
+
 });
 
 describe("defaultConfig", () => {
@@ -209,7 +212,11 @@ describe("buildManifest language", () => {
     for (const option of options) {
       expect(TIER_LABELS_ZH[option], `missing zh label for ${option}`).toBeTruthy();
     }
-    for (const provider of [Provider.KISSKH, Provider.OLE, Provider.KUBB]) {
+    for (const provider of [
+      Provider.KISSKH,
+      Provider.OLE,
+      Provider.KUBB,
+    ]) {
       expect(PROVIDER_LABELS[provider], `missing label for ${provider}`).toBeTruthy();
     }
   });
