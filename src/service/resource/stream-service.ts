@@ -32,6 +32,7 @@ class StreamService {
     season: number,
     episode: number,
     displayName: string,
+    allowLabel?: (label: string | null | undefined) => boolean,
   ): Promise<Stream[]> {
     const streamsAndProvider = await getStreamsJoinProvider(
       id,
@@ -43,6 +44,9 @@ class StreamService {
         const url = stream.stream.url;
         const provider = stream.provider_content.provider;
         if (isExpired(stream.stream.updatedAt, stream.stream.ttl)) {
+          return;
+        }
+        if (allowLabel && !allowLabel(stream.stream.label)) {
           return;
         }
         const providerSeason =

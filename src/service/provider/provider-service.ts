@@ -25,7 +25,7 @@ const logger = new Logger("PROVIDER");
  */
 export interface ProviderContentSource {
   provider: Provider;
-  idField: "kisskhId" | "oleId" | "kubbId";
+  idField: "kisskhId" | "oleId" | "kubbId" | "cinemaosId";
   fetchDetail(
     externalId: string,
     config?: UserConfig,
@@ -192,7 +192,7 @@ class ProviderService {
     type: "movie" | "series",
     contentId: ContentId,
   ) {
-    const { imdbId, tmdbId, kisskhId, oleId, kubbId } = contentId;
+    const { imdbId, tmdbId, kisskhId, oleId, kubbId, cinemaosId } = contentId;
     const hasMetaId = imdbId || tmdbId;
     if (hasMetaId) {
       const dbContentAndProvider = await getContentJoinProviderById(
@@ -214,6 +214,7 @@ class ProviderService {
       [Provider.KISSKH, kisskhId],
       [Provider.OLE, oleId],
       [Provider.KUBB, kubbId],
+      [Provider.CINEMAOS, cinemaosId],
     ];
     for (const [provider, externalId] of providerIds) {
       if (!externalId) continue;
@@ -238,9 +239,9 @@ class ProviderService {
     season: number,
   ) {
     let dbContent: ContentDetail | null = null;
-    const { imdbId, tmdbId, kisskhId, oleId, kubbId } = contentId;
+    const { imdbId, tmdbId, kisskhId, oleId, kubbId, cinemaosId } = contentId;
     const id: string | undefined =
-      imdbId ?? tmdbId?.toString() ?? kisskhId ?? oleId ?? kubbId;
+      imdbId ?? tmdbId?.toString() ?? kisskhId ?? oleId ?? kubbId ?? cinemaosId;
     if (!id) return null;
     const dbContentAndProvider = await ProviderService.getContentAndProvider(
       type,
@@ -277,6 +278,7 @@ class ProviderService {
     }
     if (oleId) dbContent.oleId = oleId;
     if (kubbId) dbContent.kubbId = kubbId;
+    if (cinemaosId) dbContent.cinemaosId = cinemaosId;
     dbProviderContent.forEach((providerContent) => {
       const extractedTitle = extractTitle(providerContent.title);
       const extractedSeason = extractedTitle.season ?? 1;
@@ -301,6 +303,12 @@ class ProviderService {
         extractedSeason === season
       ) {
         dbContent.kubbId = providerContent.externalId;
+      }
+      if (
+        providerContent.provider === Provider.CINEMAOS &&
+        !cinemaosId
+      ) {
+        dbContent.cinemaosId = providerContent.externalId;
       }
     });
     return dbContent;

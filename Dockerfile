@@ -29,6 +29,7 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/sources.example.yaml ./sources.yaml.example
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=2 \
     CMD wget -q --spider http://127.0.0.1:55913/manifest.json || exit 1

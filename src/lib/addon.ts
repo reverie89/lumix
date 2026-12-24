@@ -20,6 +20,7 @@ import { KisskhScraper } from "../source/kisskh.js";
 import { OleScraper } from "../source/ole.js";
 import { KubbScraper } from "../source/kubb.js";
 import { MaccmsScraper } from "../source/maccms.js";
+import { CinemaosScraper, parseCinemaosExternalId } from "../source/cinemaos.js";
 import { ContentDetail, ContentId } from "../source/meta.js";
 import { BaseProvider } from "../source/provider.js";
 import { tmdb, isTmdbEnabled, tmdbLanguage } from "../source/tmdb.js";
@@ -38,8 +39,15 @@ import { Prefix, Provider, UserConfig } from "../utils/config.js";
 const kisskh = new KisskhScraper(Provider.KISSKH);
 const ole = new OleScraper(Provider.OLE);
 const kubb = new KubbScraper(Provider.KUBB);
+const cinemaos = new CinemaosScraper(Provider.CINEMAOS);
 const maccms = new MaccmsScraper(Provider.MACCMS);
-export const providers: BaseProvider[] = [kisskh, ole, kubb, maccms];
+export const providers: BaseProvider[] = [
+  kisskh,
+  ole,
+  kubb,
+  cinemaos,
+  maccms,
+];
 const logger = new Logger("ADDON");
 
 // Empty/error results are cached briefly so a dead upstream or unresolvable
@@ -117,6 +125,31 @@ const oleContentSource: ProviderContentSource = {
     return {
       title: extracted.title,
       year: extracted.year || safeYear(detailYear),
+    };
+  },
+};
+
+const cinemaosContentSource: ProviderContentSource = {
+  provider: Provider.CINEMAOS,
+  idField: "cinemaosId",
+  async fetchDetail(externalId, config) {
+    const detail = await cinemaos.getDetail(externalId, config);
+    if (!detail) throw new Error(`Not found cinemaos detail | ${externalId}`);
+    const parsed = parseCinemaosExternalId(externalId);
+    const rawTitle =
+      parsed?.type === "movie"
+        ? detail.title || detail.original_title
+        : detail.name || detail.original_name;
+    const dateText =
+      parsed?.type === "movie"
+        ? detail.release_date
+        : detail.first_air_date;
+    const extracted = extractTitle(rawTitle ?? "");
+    return {
+      title: extracted.title,
+      year:
+        extracted.year ||
+        safeYear(dateText ? Number(dateText.slice(0, 4)) : undefined),
     };
   },
 };
@@ -214,6 +247,19 @@ async function getContent(
         config,
       );
     }
+    case args.id.startsWith(Prefix.CINEMAOS): {
+      // id | cinemaos:series-123:season:episode
+      const [, externalId, season, episode] = args.id.split(":");
+      if (!externalId) return null;
+      return ProviderService.resolveProviderDetail(
+        cinemaosContentSource,
+        externalId,
+        contentType,
+        season,
+        episode,
+        config,
+      );
+    }
   }
   return null;
 }
@@ -226,7 +272,9 @@ const catalogCacheKey = (
   id: string,
   skip?: string,
   search?: string,
-): string => `catalog:${type}:${id}:${skip}:${search}`;
+  extras: string = "",
+): string =>
+  `catalog:${type}:${id}:${skip}:${search}${extras ? `:${extras}` : ""}`;
 
 /**
  * True when a catalog request would be answered from the response cache —
@@ -235,7 +283,10 @@ const catalogCacheKey = (
  * router (`new URLSearchParams` on the last path segment), so the key
  * always matches the handler's; anything unparsable reads as a miss.
  */
-export function catalogCacheHit(path: string): boolean {
+export function catalogCacheHit(
+  path: string,
+  config: UserConfig = defaultConfig,
+): boolean {
   const segments = path.split("/").filter(Boolean);
   const resource = segments.indexOf("catalog");
   if (resource < 0) return false;
@@ -246,6 +297,9 @@ export function catalogCacheHit(path: string): boolean {
     ? rawId
     : rawId.replace(/\.json$/, "");
   const extra = new URLSearchParams((rawExtra ?? "").replace(/\.json$/, ""));
+  const providerName = id.split(".")[0];
+  const provider = providers.find((entry) => entry.name === providerName);
+  const extras = provider?.catalogCacheKey(config) ?? "";
   return (
     cache.get(
       catalogCacheKey(
@@ -253,6 +307,7 @@ export function catalogCacheHit(path: string): boolean {
         id,
         extra.get("skip") ?? undefined,
         extra.get("search") ?? undefined,
+        extras,
       ),
     ) != null
   );
@@ -267,24 +322,42 @@ export async function buildCatalogHandler(
   try {
     const { id, type } = args;
     const { skip, search } = args.extra;
-    const catalogKey = catalogCacheKey(type, id, skip, search);
-    const cacheCatalog = cache.get(catalogKey);
-    if (cacheCatalog) return cacheCatalog;
     const filteredProviders = filterProvider(providers, id, config, "catalog");
     const [provider] = filteredProviders;
     if (!provider) {
       logger.error(`No provider found for catalog ${id}`);
       return { metas: [] };
     }
-    const metas = search
-      ? await provider.searchCatalog(args, config)
-      : await provider.getCatalog(args, config);
-    const metaPreviews: { metas: MetaPreview[] } & Cache = { metas: metas };
-    if (metas.length > 0) {
-      metaPreviews.cacheMaxAge = 2 * 60 * 60;
-      cache.set(catalogKey, metaPreviews, 4 * 60 * 60 * 1000);
-    } else {
-      cache.set(catalogKey, metaPreviews, NEGATIVE_TTL_MS);
+    const catalogKey = catalogCacheKey(
+      type,
+      id,
+      skip,
+      search,
+      provider.catalogCacheKey(config),
+    );
+    let cacheCatalog = cache.get(catalogKey);
+    if (!cacheCatalog) {
+      const metas = search
+        ? await provider.searchCatalog(args, config)
+        : await provider.getCatalog(args, config);
+      cacheCatalog = { metas };
+      if (metas.length > 0) {
+        cacheCatalog.cacheMaxAge = 2 * 60 * 60;
+        cache.set(catalogKey, cacheCatalog, 4 * 60 * 60 * 1000);
+      } else {
+        cache.set(catalogKey, cacheCatalog, NEGATIVE_TTL_MS);
+      }
+    }
+    // Provider-owned per-request filtering: raw catalog metadata stays
+    // cached, while stored availability snapshots and filters apply on every
+    // read.
+    const metas = await provider.filterCatalogMetas(
+      cacheCatalog.metas ?? [],
+      config,
+    );
+    const metaPreviews: { metas: MetaPreview[] } & Cache = { metas };
+    if (metas.length > 0 && cacheCatalog.cacheMaxAge !== undefined) {
+      metaPreviews.cacheMaxAge = cacheCatalog.cacheMaxAge;
     }
     return metaPreviews;
   } catch (error) {
@@ -368,19 +441,22 @@ export async function buildStreamHandler(
 ): Promise<{ streams: Stream[] } & Cache> {
   logger.log(`Stream | ${args.id}`);
   try {
-    const streamKey = `streams:${args.type}:${args.id}:${JSON.stringify(config.stream)}`;
-    const cacheStreams = cache.get(streamKey);
-    if (cacheStreams) return withStreamProxyUrls(origin, cacheStreams);
-    const content = await getContent(args, config);
-    if (!content) {
-      return { streams: [] };
-    }
     const filteredProviders = filterProvider(
       providers,
       args.id,
       config,
       "stream",
     );
+    const filterKeys = filteredProviders
+      .map((provider) => `${provider.name}:${provider.streamCacheKey(config)}`)
+      .join("|");
+    const streamKey = `streams:${args.type}:${args.id}:${JSON.stringify(config.stream)}:${filterKeys}`;
+    const cacheStreams = cache.get(streamKey);
+    if (cacheStreams) return withStreamProxyUrls(origin, cacheStreams);
+    const content = await getContent(args, config);
+    if (!content) {
+      return { streams: [] };
+    }
     const streams = (
       await Promise.all(
         filteredProviders.map(async (provider) => {

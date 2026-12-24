@@ -6,14 +6,16 @@
 
 A stremio addon to stream dramas, series and movies. Enriched with
 [TMDB](https://themoviedb.org) artwork and descriptions (set `TMDB_API_KEY` in
-the env file; without it the providers' own data is used).
+the env file; without it the providers' own data is used). Catalog providers:
+kisskh, 欧乐, 酷播 and CinemaOS; MacCMS is stream-only.
 
 # How to use
 
 - The default config serves every provider's catalogs and streams.
 - On the config page you can enable, remove or reorder catalog providers and
   pick their Explore categories.
-- Sources are supplied by the server — there is nothing to enter.
+- Sources are supplied by the server — there is nothing to enter. A warning
+  appears if the source file is missing or invalid.
 - Switch the page and your Stremio catalogs to Chinese with **中文** at the top.
 
 ## Directly from the website
@@ -105,8 +107,9 @@ services:
       # Boolean flags accept true/false/1/0; leaving a var empty applies the default shown after "|"
     volumes:
       - data:/app/data # persists ./data/lumix.db
-      # Server-private provider sources: copy sources.example.yaml to
-      # sources.yaml and replace the placeholder hosts; missing boots degraded.
+      # Server-private provider sources: extract the bundled template from
+      # the container with `docker cp lumix:/app/sources.yaml.example ./sources.yaml`,
+      # then replace the placeholder hosts; missing boots degraded.
       - ./sources.yaml:/app/sources.yaml:ro
     restart: unless-stopped
 volumes:
@@ -129,10 +132,10 @@ docker run -d \
 - All env vars are optional; the `|` comment shows the default. Set
   `TMDB_API_KEY` for TMDB artwork and descriptions.
 - Provider sources and labels live only in the server-private
-  `/app/sources.yaml` (see `sources.example.yaml`). Config links carry just
-  language, enabled provider order and catalog tiers; a legacy `mirrors` field
-  is ignored. Playback is the only visible source detail: a returned stream URL
-  may expose the hostname Stremio has to contact.
+  `/app/sources.yaml`. Config links carry just language, provider order and
+  catalog tiers; a legacy `mirrors` field is ignored.
+- Playback is the only visible source detail: a returned stream URL may expose
+  the hostname Stremio has to contact.
 - The public port is always `55913`; data lives at `./data/lumix.db` (mount
   `/app/data` in Docker).
 - `INTERNAL_PORT` enables the private visit log and dashboard. Never expose

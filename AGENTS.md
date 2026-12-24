@@ -167,10 +167,10 @@ Run the smallest relevant verification set before finishing a change:
   tests).
 - For HTTP-facing changes, run the server with a scratch env (set
   `TMDB_API_KEY` only when testing the TMDB path) and check: `/manifest.json`
-  lists the expected catalogs (default: kisskh, 欧乐, 酷播, then the
-  stream-only MacCMS provider); a config-scoped `/catalog/...` returns metas
-  for each enabled provider; a legacy (old-format) config link still resolves
-  its kisskh catalogs.
+  lists the expected catalogs (default: kisskh, 欧乐, 酷播 and CinemaOS;
+  MacCMS is stream-only and adds no catalogs); a config-scoped `/catalog/...`
+  returns metas for each enabled provider; a legacy (old-format) config link
+  still resolves its kisskh catalogs.
 - For config-page changes, verify the behaviors in
   [docs/agents/config-page/overview.md](docs/agents/config-page/overview.md)
   against the rendered page.

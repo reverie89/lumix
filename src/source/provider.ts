@@ -43,7 +43,12 @@ export abstract class BaseProvider {
   // The ContentDetail field carrying this provider's external id — db
   // stream lookups key on `${name}:${externalId}`. Stream-only maccms keys on
   // the inbound content id (no provider-scoped id exists).
-  protected abstract providerIdField: "kisskhId" | "oleId" | "kubbId" | "id";
+  protected abstract providerIdField:
+    | "kisskhId"
+    | "oleId"
+    | "kubbId"
+    | "cinemaosId"
+    | "id";
   /**
    * Opt-in TMDB type verification (see tmdb.verifyType): catalog/search rows
    * drop items whose verified type confidently contradicts the row. Off
@@ -86,6 +91,42 @@ export abstract class BaseProvider {
   }
 
   /**
+   * Per-config stream-cache discriminator for providers whose stream rows are
+   * filtered by user settings (CinemaOS language/quality). Empty means the
+   * provider's streams do not depend on config beyond the required enablement.
+   */
+  streamCacheKey(_config: UserConfig): string {
+    return "";
+  }
+
+  /** Per-config catalog-cache discriminator for providers whose catalog rows
+   * depend on user filters or learned availability (CinemaOS). Empty keeps
+   * the shared catalog key unchanged for other providers. */
+  catalogCacheKey(_config: UserConfig): string {
+    return "";
+  }
+
+  /** Whether a stored/live stream label survives the provider's config
+   * filters. Other providers keep every row. */
+  protected allowsStreamLabel(
+    _label: string | null | undefined,
+    _config: UserConfig,
+  ): boolean {
+    return true;
+  }
+
+  /** Per-request catalog post-processing after the raw metadata cache lookup.
+   * CinemaOS applies stored availability snapshots here so visibility follows
+   * filters and stale titles refresh without re-fetching or rewriting cached
+   * metadata. */
+  async filterCatalogMetas(
+    metas: MetaPreview[],
+    _config: UserConfig,
+  ): Promise<MetaPreview[]> {
+    return metas;
+  }
+
+  /**
    * Stream resolution shared by every provider: memory cache → db streams →
    * search fallback (resolveStreamTarget) → live generation. Non-empty
    * results are cached for the stream TTL; a rate-limited upstream yields
@@ -98,7 +139,8 @@ export abstract class BaseProvider {
   ): Promise<Stream[]> {
     this.logger.log(`Stream | ${content.title} ${content.id}`);
     const { type, season, episode, id } = content;
-    const streamKey = `streams:${type}:${this.name}:${id}:${season}:${episode}`;
+    const filterKey = this.streamCacheKey(config);
+    const streamKey = `streams:${type}:${this.name}:${id}:${season}:${episode}${filterKey ? `:${filterKey}` : ""}`;
     try {
       const cached = cache.get(streamKey);
       if (cached) return cached;
@@ -107,6 +149,7 @@ export abstract class BaseProvider {
         season ?? 1,
         episode ?? 1,
         this.displayName,
+        (label) => this.allowsStreamLabel(label, config),
       );
       if (dbStreams.length > 0) {
         const wrapped = dbStreams.map((stream) => this.wrapStream(stream));

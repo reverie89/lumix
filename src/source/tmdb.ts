@@ -88,6 +88,16 @@ interface TmdbTvSearch {
   results: TmdbTvResult[];
 }
 const TMDB_HOST = "api.tmdb.org";
+const TMDB_IMAGE_BASE = "https://image.tmdb.org";
+
+// TMDB serves images only at real file paths — a missing poster/backdrop
+// must degrade to undefined, never concatenate into a broken URL.
+export function tmdbImageUrl(
+  path: string | null | undefined,
+  size = "w500",
+): string | undefined {
+  return path ? `${TMDB_IMAGE_BASE}/t/p/${size}${path}` : undefined;
+}
 
 /**
  * True when the server has a TMDB key. Call sites check this before doing
@@ -117,15 +127,12 @@ const imageLanguageParams = (language?: TmdbLanguage) =>
 class TMDBService {
   private logger = new Logger("tmdb");
   private baseUrl: string = `https://${TMDB_HOST}/3`;
-  private imageUrl: string = "https://image.tmdb.org";
 
-  // TMDB serves images only at real file paths — a missing poster/backdrop
-  // must degrade to undefined, never concatenate into a broken URL
   private image(
     path: string | null | undefined,
     size = "w500",
   ): string | undefined {
-    return path ? `${this.imageUrl}/t/p/${size}${path}` : undefined;
+    return tmdbImageUrl(path, size);
   }
 
   // Search

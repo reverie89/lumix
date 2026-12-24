@@ -102,6 +102,14 @@ const STRINGS = {
     streamOnly: "Stream-only",
     streamOnlyHint:
       "Adds streams for IMDb/TMDB titles — no catalogs or settings",
+    streamQuality: "Stream quality",
+    streamQualityHint:
+      "None selected = all · default 1080p and above",
+    streamLanguages: "Stream languages",
+    streamLanguagesHint:
+      "None selected = all · default Original and English",
+    streamOptionsEmpty:
+      "No CinemaOS options discovered yet — load a CinemaOS item, then reload this page.",
     sourcesWarningTitle: "Source configuration problem",
     sourcesMissing:
       "The source configuration file is missing. Fix it and restart the server; catalogs and streams will stay empty until then.",
@@ -120,6 +128,8 @@ const STRINGS = {
     sort: "Sort",
     year: "Year",
     quality: "Quality",
+    service: "Service",
+    network: "Network",
     tierHintType:
       "At least one tier must have picks · rows appear in Stremio in this order",
     tierHintRegion:
@@ -132,6 +142,10 @@ const STRINGS = {
       "At least one tier must have picks · each quality adds a series and a movies catalog · rows appear in Stremio in this order",
     tierHintSort:
       "At least one tier must have picks · sort order of the selected catalogs · rows appear in Stremio in this order",
+    tierHintService:
+      "At least one tier must have picks · each service adds a series and a movies catalog · rows appear in Stremio in this order",
+    tierHintNetwork:
+      "At least one tier must have picks · each network adds a series catalog · rows appear in Stremio in this order",
     installApp: "Install Stremio",
     installWeb: "Install Web",
     copy: "Copy",
@@ -156,6 +170,10 @@ const STRINGS = {
     moveDownYear: "Move the Year group down",
     moveUpQuality: "Move the Quality group up",
     moveDownQuality: "Move the Quality group down",
+    moveUpService: "Move the Service group up",
+    moveDownService: "Move the Service group down",
+    moveUpNetwork: "Move the Network group up",
+    moveDownNetwork: "Move the Network group down",
     moveUp: (label) => `Move ${label} up`,
     moveDown: (label) => `Move ${label} down`,
     remove: (label) => `Remove ${label}`,
@@ -170,6 +188,12 @@ const STRINGS = {
     catalogProviders: "目录内容源",
     streamOnly: "仅提供播放源",
     streamOnlyHint: "为 IMDb/TMDB 条目添加播放源 — 不添加目录或设置",
+    streamQuality: "播放画质",
+    streamQualityHint: "未选择 = 全部 · 默认 1080p 及以上",
+    streamLanguages: "播放语言",
+    streamLanguagesHint: "未选择 = 全部 · 默认原声和英语",
+    streamOptionsEmpty:
+      "尚未发现 CinemaOS 选项 — 加载一个 CinemaOS 条目后刷新此页。",
     sourcesWarningTitle: "源配置问题",
     sourcesMissing:
       "缺少源配置文件。请修复后重启服务器；在此之前目录与播放源将为空。",
@@ -188,6 +212,8 @@ const STRINGS = {
     sort: "排序",
     year: "年份",
     quality: "画质",
+    service: "平台",
+    network: "电视网",
     tierHintType:
       "至少在一个分组中选择选项 · 目录行按此顺序显示在 Stremio 中",
     tierHintRegion:
@@ -200,6 +226,10 @@ const STRINGS = {
       "至少在一个分组中选择选项 · 每个画质会添加剧集和电影两个目录 · 目录行按此顺序显示在 Stremio 中",
     tierHintSort:
       "至少在一个分组中选择选项 · 所选目录的排列方式 · 目录行按此顺序显示在 Stremio 中",
+    tierHintService:
+      "至少在一个分组中选择选项 · 每个平台会添加剧集和电影两个目录 · 目录行按此顺序显示在 Stremio 中",
+    tierHintNetwork:
+      "至少在一个分组中选择选项 · 每个电视网会添加一个剧集目录 · 目录行按此顺序显示在 Stremio 中",
     installApp: "安装 Stremio",
     installWeb: "安装网页版",
     copy: "复制",
@@ -224,6 +254,10 @@ const STRINGS = {
     moveDownYear: "下移年份分组",
     moveUpQuality: "上移画质分组",
     moveDownQuality: "下移画质分组",
+    moveUpService: "上移平台分组",
+    moveDownService: "下移平台分组",
+    moveUpNetwork: "上移电视网分组",
+    moveDownNetwork: "下移电视网分组",
     moveUp: (label) => `上移 ${label}`,
     moveDown: (label) => `下移 ${label}`,
     remove: (label) => `移除 ${label}`,
@@ -266,6 +300,7 @@ function applyLanguage() {
     }
   }
   renderSourcesWarning();
+  renderCinemaosFilters();
 }
 
 const form = document.getElementById("configureForm");
@@ -273,7 +308,7 @@ const form = document.getElementById("configureForm");
 // One provider entry: its optional panel and tier fieldsets. A new catalog
 // provider adds a PROVIDERS entry + panel; stream-only providers live only
 // in the provider list because their deployment sources are not editable.
-const CATALOG_PROVIDERS = ["kisskh", "ole", "kubb"];
+const CATALOG_PROVIDERS = ["kisskh", "ole", "kubb", "cinemaos"];
 const STREAM_ONLY_PROVIDERS = ["maccms"];
 const PROVIDERS = [...CATALOG_PROVIDERS, ...STREAM_ONLY_PROVIDERS];
 const PANEL_PROVIDERS = CATALOG_PROVIDERS;
@@ -281,6 +316,7 @@ const PROVIDER_TIERS = {
   kisskh: ["type", "region", "status", "update"],
   ole: ["type", "region", "update"],
   kubb: ["type", "region", "year", "quality", "sort"],
+  cinemaos: ["service", "network"],
   maccms: [],
 };
 
@@ -347,6 +383,19 @@ const TIER_OPTIONS = {
     year: ["ThisYear", "LastYear", "Earlier", "Nineties", "Eighties", "Nostalgia"],
     quality: ["4K", "1080P", "900P", "720P"],
     sort: ["Popular", "Score", "Latest"],
+  },
+  cinemaos: {
+    service: [
+      "Netflix",
+      "Disney+",
+      "Prime Video",
+      "Hulu",
+      "Peacock",
+      "Paramount+",
+      "HBO Max",
+      "Apple TV+",
+    ],
+    network: ["Showtime", "AMC", "FX", "BBC One", "Cartoon Network"],
   },
 };
 // Values whose chip text differs from the config value
@@ -418,6 +467,19 @@ const OPTION_LABELS_ZH = {
   "1080P": "1080P",
   "900P": "900P",
   "720P": "720P",
+  Netflix: "Netflix",
+  "Disney+": "Disney+",
+  "Prime Video": "Prime Video",
+  Hulu: "Hulu",
+  Peacock: "Peacock",
+  "Paramount+": "Paramount+",
+  "HBO Max": "HBO Max",
+  "Apple TV+": "Apple TV+",
+  Showtime: "Showtime",
+  AMC: "AMC",
+  FX: "FX",
+  "BBC One": "BBC One",
+  "Cartoon Network": "Cartoon Network",
 };
 const optionLabel = (value) =>
   language === "zh"
@@ -427,6 +489,7 @@ const PROVIDER_LABELS = {
   kisskh: "kisskh",
   ole: "欧乐",
   kubb: "酷播",
+  cinemaos: "CinemaOS",
   maccms: "MacCMS",
 };
 
@@ -466,12 +529,13 @@ function renderSourcesWarning() {
   box.hidden = false;
 }
 
-// all four providers start enabled on a fresh page (kisskh, 欧乐, 酷播,
-// MacCMS); the ✕ and the chips remove and re-add each one
+// all five providers start enabled on a fresh page (kisskh, 欧乐, 酷播,
+// CinemaOS, MacCMS); the ✕ and the chips remove and re-add each one
 const FRESH_ENABLED = {
   kisskh: true,
   ole: true,
   kubb: true,
+  cinemaos: true,
   maccms: true,
 };
 
@@ -656,6 +720,202 @@ const tierWidgets = Object.fromEntries(
     ),
   ]),
 );
+
+// CinemaOS stream filters: options are discovered from the server, never
+// hardcoded. Absent qualities keep the server's 1080p-and-above default;
+// explicit selections (including an empty list) are written to the config.
+const cinemaosFilters = {
+  observed: { languages: [], qualities: [] },
+  languages: [],
+  qualities: [],
+  qualitiesTouched: false,
+};
+
+function cinemaosDefaultLanguages() {
+  const values = defaultConfig.providers?.cinemaos?.streamLanguages;
+  return Array.isArray(values) ? [...values] : [];
+}
+
+function cinemaosQualityRank(value) {
+  const text = String(value).trim().toLowerCase();
+  if (text === "4k" || text === "uhd") return 2160;
+  if (text === "8k") return 4320;
+  if (text === "fhd") return 1080;
+  if (text === "hd") return 720;
+  if (text === "sd") return 480;
+  const match = /^(\d{3,4})[pi]?$/.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+function mergeFilterOptions(...lists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const value of list ?? []) {
+      if (typeof value !== "string") continue;
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function sortLanguageOptions(values) {
+  const preferred = cinemaosDefaultLanguages();
+  const rank = (value) => {
+    const index = preferred.findIndex(
+      (entry) => entry.toLowerCase() === value.toLowerCase(),
+    );
+    return index === -1 ? Number.POSITIVE_INFINITY : index;
+  };
+  return [...values].sort((a, b) => {
+    const rankA = rank(a);
+    const rankB = rank(b);
+    if (rankA !== rankB) return rankA - rankB;
+    return a.localeCompare(b, "en", { sensitivity: "base" });
+  });
+}
+
+function sortQualityOptions(values) {
+  return [...values].sort((a, b) => {
+    const rankA = cinemaosQualityRank(a);
+    const rankB = cinemaosQualityRank(b);
+    if (rankA !== null && rankB !== null) return rankB - rankA;
+    if (rankA !== null) return -1;
+    if (rankB !== null) return 1;
+    return a.localeCompare(b, "en", { sensitivity: "base" });
+  });
+}
+
+function derivedDefaultQualities() {
+  return cinemaosFilters.observed.qualities.filter((value) => {
+    const rank = cinemaosQualityRank(value);
+    return rank === null || rank >= 1080;
+  });
+}
+
+function renderFilterChips(container, options, selected, filterKind) {
+  const selectedKeys = new Set(selected.map((value) => value.toLowerCase()));
+  container.replaceChildren(
+    ...options.map((value, index) => {
+      const option = el("span", "chip-option");
+      const id = `cinemaos-filter-${filterKind}-${index}`;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = id;
+      input.value = value;
+      input.checked = selectedKeys.has(value.toLowerCase());
+      input.dataset.filter = filterKind;
+      const label = document.createElement("label");
+      label.className = "chip";
+      label.htmlFor = id;
+      label.textContent = value;
+      option.append(input, label);
+      return option;
+    }),
+  );
+}
+
+function renderCinemaosFilters() {
+  const qualityGrid = document.getElementById("cinemaos-quality-filters");
+  const languageGrid = document.getElementById("cinemaos-language-filters");
+  if (!qualityGrid || !languageGrid) return;
+  const qualityOptions = sortQualityOptions(
+    mergeFilterOptions(
+      cinemaosFilters.observed.qualities,
+      cinemaosFilters.qualities,
+    ),
+  );
+  const empty = document.getElementById("cinemaos-quality-empty");
+  if (empty) empty.hidden = qualityOptions.length > 0;
+  renderFilterChips(
+    qualityGrid,
+    qualityOptions,
+    cinemaosFilters.qualities,
+    "qualities",
+  );
+  const languageOptions = sortLanguageOptions(
+    mergeFilterOptions(
+      cinemaosFilters.observed.languages,
+      cinemaosFilters.languages,
+      cinemaosDefaultLanguages(),
+    ),
+  );
+  renderFilterChips(
+    languageGrid,
+    languageOptions,
+    cinemaosFilters.languages,
+    "languages",
+  );
+}
+
+function toggleFilterValue(list, value) {
+  const index = list.findIndex(
+    (entry) => entry.toLowerCase() === value.toLowerCase(),
+  );
+  if (index >= 0) list.splice(index, 1);
+  else list.push(value);
+}
+
+document
+  .getElementById("cinemaos-quality-filters")
+  .addEventListener("change", (e) => {
+    const input = e.target.closest('input[type="checkbox"][data-filter]');
+    if (!input) return;
+    if (!cinemaosFilters.qualitiesTouched) {
+      cinemaosFilters.qualities = derivedDefaultQualities();
+      cinemaosFilters.qualitiesTouched = true;
+    }
+    toggleFilterValue(cinemaosFilters.qualities, input.value);
+    updateManifestUrl();
+  });
+
+document
+  .getElementById("cinemaos-language-filters")
+  .addEventListener("change", (e) => {
+    const input = e.target.closest('input[type="checkbox"][data-filter]');
+    if (!input) return;
+    toggleFilterValue(cinemaosFilters.languages, input.value);
+    updateManifestUrl();
+  });
+
+function loadCinemaosFilterState(settings) {
+  cinemaosFilters.languages = Array.isArray(settings?.streamLanguages)
+    ? [...settings.streamLanguages]
+    : cinemaosDefaultLanguages();
+  if (Array.isArray(settings?.streamQualities)) {
+    cinemaosFilters.qualities = [...settings.streamQualities];
+    cinemaosFilters.qualitiesTouched = true;
+  } else {
+    cinemaosFilters.qualities = derivedDefaultQualities();
+    cinemaosFilters.qualitiesTouched = false;
+  }
+}
+
+async function fetchCinemaosStreamOptions() {
+  try {
+    const response = await fetch("/api/cinemaos/stream-options", {
+      cache: "no-store",
+    });
+    if (!response.ok) return;
+    const data = await response.json();
+    cinemaosFilters.observed = {
+      languages: Array.isArray(data.languages) ? data.languages : [],
+      qualities: Array.isArray(data.qualities) ? data.qualities : [],
+    };
+    if (!cinemaosFilters.qualitiesTouched) {
+      cinemaosFilters.qualities = derivedDefaultQualities();
+    }
+    renderCinemaosFilters();
+  } catch {
+    // Keep the restored/default selections usable; observed options can load
+    // on the next page view.
+  }
+}
 
 // Catalog provider order: the added catalog providers, top to bottom. A
 // row's ✕ removes its provider from the page and the config; the chip grid
@@ -901,6 +1161,12 @@ function collectProvider(provider) {
   for (const tier of PROVIDER_TIERS[provider]) {
     settings[tier] = tierWidgets[provider][tier].values;
   }
+  if (provider === "cinemaos") {
+    settings.streamLanguages = [...cinemaosFilters.languages];
+    if (cinemaosFilters.qualitiesTouched) {
+      settings.streamQualities = [...cinemaosFilters.qualities];
+    }
+  }
   return settings;
 }
 
@@ -1044,6 +1310,12 @@ document.addEventListener("DOMContentLoaded", () => {
     renderStreamOnly();
     syncProviderSections();
 
+    loadCinemaosFilterState(
+      enabledSet.has("cinemaos")
+        ? config.providers?.cinemaos
+        : defaultConfig.providers?.cinemaos,
+    );
+
     for (const provider of PROVIDERS) {
       if (PROVIDER_TIERS[provider].length === 0) continue;
       const settings = config.providers?.[provider];
@@ -1066,8 +1338,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
     }
+    renderCinemaosFilters();
     // After applying saved config, update the install links
     updateManifestUrl();
+    void fetchCinemaosStreamOptions();
   } catch (error) {
     console.error("Failed to decode configuration:", error);
   }

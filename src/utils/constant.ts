@@ -90,6 +90,20 @@ export const TIER_LABELS_ZH: Record<string, string> = {
   "1080P": "1080P",
   "900P": "900P",
   "720P": "720P",
+  // CinemaOS service and network options (brand names stay as-is)
+  "Disney+": "Disney+",
+  "Prime Video": "Prime Video",
+  "Paramount+": "Paramount+",
+  "HBO Max": "HBO Max",
+  "Apple TV+": "Apple TV+",
+  "BBC One": "BBC One",
+  "Cartoon Network": "Cartoon Network",
+  Netflix: "Netflix",
+  Hulu: "Hulu",
+  Peacock: "Peacock",
+  Showtime: "Showtime",
+  AMC: "AMC",
+  FX: "FX",
   // hidden search catalogs
   Search: "搜索",
 };
@@ -100,6 +114,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   kisskh: "kisskh",
   ole: "欧乐",
   kubb: "酷播",
+  cinemaos: "CinemaOS",
   maccms: "MacCMS",
 };
 

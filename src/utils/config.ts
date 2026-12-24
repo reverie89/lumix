@@ -7,6 +7,7 @@ export enum Provider {
   KISSKH = "kisskh",
   OLE = "ole",
   KUBB = "kubb",
+  CINEMAOS = "cinemaos",
   MACCMS = "maccms",
 }
 
@@ -16,6 +17,7 @@ export enum Prefix {
   KISSKH = "kisskh",
   OLE = "ole",
   KUBB = "kubb",
+  CINEMAOS = "cinemaos",
 }
 
 // Catalog ids (and the meta/stream ids built from them) carry their provider
@@ -54,6 +56,18 @@ export interface KubbSettings {
   sort: string[];
 }
 
+export interface CinemaosSettings {
+  // Tier order (the page's tier-group order); canonical when absent
+  order?: readonly string[];
+  service: string[];
+  network: string[];
+  // Observed stream labels (not a fixed allowlist); absent defaults to
+  // Original and English. Explicit empty means all.
+  streamLanguages?: string[];
+  // Absent keeps the default 1080p-and-above rule; explicit empty means all.
+  streamQualities?: string[];
+}
+
 // Stream-only providers have no user-configurable settings: the provider
 // block's presence means enabled, and their deployment sources come from env.
 export type MaccmsSettings = Record<string, never>;
@@ -63,6 +77,7 @@ export type ProviderSettings =
   | KisskhSettings
   | OleSettings
   | KubbSettings
+  | CinemaosSettings
   | MaccmsSettings;
 
 // Page + Stremio display language, picked on the config page before the

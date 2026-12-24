@@ -21,7 +21,20 @@ answers plain-text `429` with `Retry-After`; its fetch/parse failures fail
 open with a `302` to the upstream playlist. `WARM_CACHE` runs `warmCache()`
 (`src/server.ts`) at startup: each default board's first two Stremio pages
 (~200 latest items), one paced fetch at a time (`WARM_PAGE_DELAY_MS`) so
-upstream sees a trickle, not a burst.
+upstream sees a trickle, not a burst. Both pages are always warmed even when
+availability filtering hides unknown rows before probes complete; known stale
+rows stay visible while their refresh is queued. Warm catalog responses
+enqueue unknown or stale CinemaOS titles for the same serial, paced background
+probe pass as client catalog/search requests; refresh is demand-driven (no
+periodic sweep).
+
+Probe progress logs at INFO: each finished probe records
+`Probe ok | <externalId> | <title> | <labels>` (or `streamless` when it found
+no streams), and the queue logs
+`Probe queue | done=<n> pending=<n> failed=<n>` after every 10 completed tasks
+while work remains and once when it drains. Neither line includes source URLs.
+Probe titles run serially with a 777 ms gap between them; the shared axios
+client honors upstream `Retry-After` and backs off on 429/403/451.
 
 ## Visit log and internal dashboard
 

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Provider } from "../../utils/config.js";
 import { buildManifest, defaultConfig } from "../../lib/manifest.js";
 import { KUBB_HIDDEN_CATALOGS } from "../../source/kubb-catalogs.js";
+import {
+  CINEMAOS_NETWORK_OPTIONS,
+  CINEMAOS_SERVICE_OPTIONS,
+} from "../../source/cinemaos-catalogs.js";
 import { decodeConfig, getResourceLimitResponse } from "./stremio.js";
 
 const encode = (value: unknown) =>
@@ -197,6 +201,7 @@ describe("decodeConfig", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
     ]);
     expect(fallback.catalogs.length).toBeGreaterThan(0);
     const wrongShape = decodeConfig(encode("just a string"));
@@ -207,6 +212,7 @@ describe("decodeConfig", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
     ]);
     let deep: Record<string, unknown> = { value: 1 };
     for (let i = 0; i < 100000; i++) deep = { nested: deep };
@@ -214,10 +220,58 @@ describe("decodeConfig", () => {
     expect(crashed.catalogs.length).toBeGreaterThan(0);
   });
 
+  it("normalizes CinemaOS stream filters with defaults and explicit all", () => {
+    const config = decodeConfig(
+      encode({
+        providers: {
+          cinemaos: {
+            service: ["Netflix"],
+            network: [],
+            streamLanguages: [" English ", "English", "हिन्दी", ""],
+            streamQualities: ["1080p", "2160p", "1080p", ""],
+          },
+        },
+      }),
+    );
+    expect(config.providers.cinemaos).toMatchObject({
+      streamLanguages: ["English", "हिन्दी"],
+      streamQualities: ["1080p", "2160p"],
+    });
+
+    const oldLink = decodeConfig(
+      encode({
+        providers: {
+          cinemaos: { service: ["Netflix"], network: [] },
+        },
+      }),
+    );
+    expect(oldLink.providers.cinemaos).toMatchObject({
+      streamLanguages: ["Original", "English"],
+    });
+    expect(oldLink.providers.cinemaos).not.toHaveProperty("streamQualities");
+
+    const explicitAll = decodeConfig(
+      encode({
+        providers: {
+          cinemaos: {
+            service: ["Netflix"],
+            network: [],
+            streamLanguages: [],
+            streamQualities: [],
+          },
+        },
+      }),
+    );
+    expect(explicitAll.providers.cinemaos).toMatchObject({
+      streamLanguages: [],
+      streamQualities: [],
+    });
+  });
+
   it("decodes the saved default-config link into the built-in defaultConfig", () => {
     const savedLink = {
       language: "en",
-      order: ["kisskh", "ole", "kubb", "maccms"],
+      order: ["kisskh", "ole", "kubb", "cinemaos", "maccms"],
       providers: {
         kisskh: {
           order: ["update", "type", "region", "status"],
@@ -240,6 +294,12 @@ describe("decodeConfig", () => {
           quality: [],
           sort: [],
         },
+        cinemaos: {
+          order: ["service", "network"],
+          service: [...CINEMAOS_SERVICE_OPTIONS],
+          network: [...CINEMAOS_NETWORK_OPTIONS],
+          streamLanguages: ["Original", "English"],
+        },
         maccms: {},
       },
     };
@@ -252,6 +312,7 @@ describe("decodeConfig", () => {
     expect(config.providers.kisskh).toEqual(defaultConfig.providers.kisskh);
     expect(config.providers.ole).toEqual(defaultConfig.providers.ole);
     expect(config.providers.kubb).toEqual(defaultConfig.providers.kubb);
+    expect(config.providers.cinemaos).toEqual(defaultConfig.providers.cinemaos);
     expect(config.providers.maccms).toEqual({});
   });
 

@@ -1,7 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import publicRouter from "./public.js";
 import { providerSourceUrls } from "../../service/source-resolver.js";
 import { Provider } from "../../utils/config.js";
+import { initMigrations } from "../../db/drizzle.js";
+import { recordObservedStreamLabels } from "../../service/stream-options.js";
+
+beforeAll(async () => {
+  await initMigrations();
+});
 
 // vitest.config.ts loads the deployment .env, so TMDB_API_KEY may be set
 // here — each tagline test imports a fresh router with an explicit key state
@@ -58,5 +64,20 @@ describe("landing page", () => {
     expect(html).not.toContain("defaultMirrors");
     expect(html).not.toContain("mirror-input");
     expect(html).not.toContain("panel-maccms");
+    expect(html).toContain('id="sourcesStatus"');
+  });
+
+  it("serves discovered CinemaOS stream options without caching", async () => {
+    await recordObservedStreamLabels(Provider.CINEMAOS, [
+      "English · 1080p",
+      "Hindi · 720p",
+      "English · 2160p",
+    ]);
+    const response = await publicRouter.request("/api/cinemaos/stream-options");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      languages: ["English", "Hindi"],
+      qualities: ["2160p", "1080p", "720p"],
+    });
   });
 });

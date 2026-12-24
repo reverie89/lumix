@@ -1,6 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildCatalogHandler,
   buildMetaHandler,
+  catalogCacheHit,
   buildStreamHandler,
   providers,
   withProxyUrls,
@@ -8,10 +10,15 @@ import {
 } from "./addon.js";
 import { defaultConfig } from "./manifest.js";
 import { isSeenHlsOrigin } from "../service/resource/hls-origin.js";
+import { streamProbeQueue } from "../service/probe-queue.js";
 import { initMigrations } from "../db/drizzle.js";
 import { getContentByTmdb, upsertContent, upsertProviderContent } from "../db/queries.js";
 import { tmdb } from "../source/tmdb.js";
+import { CinemaosScraper } from "../source/cinemaos.js";
+import ProviderService from "../service/provider/provider-service.js";
+import { Provider } from "../utils/config.js";
 import { cache } from "../utils/cache.js";
+import { recordObservedTitleLabels } from "../service/stream-availability.js";
 
 vi.mock("../source/tmdb.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../source/tmdb.js")>();
@@ -151,6 +158,147 @@ describe("legacy content heal", () => {
     );
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
+  });
+});
+
+describe("buildCatalogHandler CinemaOS cache and probing", () => {
+  it("caches raw metadata and applies stored availability per request", async () => {
+    const cinemaos = providers.find(
+      (provider) => provider.name === "cinemaos",
+    ) as CinemaosScraper;
+    const known = {
+      id: "cinemaos:movie-7777",
+      type: "movie" as const,
+      name: "Known Me",
+      poster: "",
+      background: "",
+    };
+    const unknown = {
+      id: "cinemaos:movie-7778",
+      type: "movie" as const,
+      name: "Probe Me",
+      poster: "",
+      background: "",
+    };
+    await recordObservedTitleLabels(Provider.CINEMAOS, "movie-7777", [
+      "Hindi · 1080p",
+    ]);
+    const catalogSpy = vi
+      .spyOn(cinemaos, "getCatalog")
+      .mockResolvedValue([known, unknown]);
+    const probeSpy = vi
+      .spyOn(cinemaos, "probeExternalId")
+      .mockResolvedValue(undefined);
+    const configWith = (streamLanguages: string[]) => ({
+      ...defaultConfig,
+      providers: {
+        cinemaos: {
+          order: ["service", "network"],
+          service: ["Netflix"],
+          network: [],
+          streamLanguages,
+        },
+      },
+      catalog: [Provider.CINEMAOS],
+      stream: [Provider.CINEMAOS],
+      catalogs: [],
+    });
+    const args = {
+      id: "cinemaos.movie.Netflix",
+      type: "movie",
+      extra: {},
+    } as any;
+
+    // Known mismatch and unknown title are hidden; unknown is queued.
+    const english = await buildCatalogHandler(
+      args,
+      configWith(["English"]) as any,
+    );
+    expect(english.metas).toEqual([]);
+    await streamProbeQueue.idle();
+    expect(probeSpy).toHaveBeenCalledWith("movie-7778");
+    expect(probeSpy).not.toHaveBeenCalledWith("movie-7777");
+
+    // The raw page is shared across filter changes; the known row appears
+    // once its fresh labels match without another provider fetch.
+    const hindi = await buildCatalogHandler(
+      args,
+      configWith(["Hindi"]) as any,
+    );
+    expect(hindi.metas.map((meta) => meta.id)).toEqual([known.id]);
+    expect(catalogSpy).toHaveBeenCalledTimes(1);
+
+    const catalogPath = "/catalog/movie/cinemaos.movie.Netflix.json";
+    expect(catalogCacheHit(catalogPath, configWith(["English"]) as any)).toBe(
+      true,
+    );
+    expect(catalogCacheHit(catalogPath, configWith(["Hindi"]) as any)).toBe(
+      true,
+    );
+    expect(
+      catalogCacheHit(catalogPath, {
+        ...configWith(["Hindi"]),
+        language: "zh",
+      } as any),
+    ).toBe(false);
+
+    // A completed task that is still unknown is re-enqueued on a later
+    // cache-hit read.
+    probeSpy.mockClear();
+    await buildCatalogHandler(args, configWith(["English"]) as any);
+    await streamProbeQueue.idle();
+    expect(probeSpy).toHaveBeenCalledWith("movie-7778");
+
+    catalogSpy.mockRestore();
+    probeSpy.mockRestore();
+  });
+});
+
+describe("buildMetaHandler provider-owned metadata fallback", () => {
+  it("resolves an explicit CinemaOS id even when the config omits CinemaOS", async () => {
+    const content = {
+      id: "movie-771",
+      cinemaosId: "movie-771",
+      title: "Home Alone",
+      year: 1990,
+      type: "movie" as const,
+    };
+    const detailSpy = vi
+      .spyOn(ProviderService, "resolveProviderDetail")
+      .mockResolvedValue(content);
+    const cinemaos = providers.find(
+      (provider) => provider.name === "cinemaos",
+    ) as CinemaosScraper;
+    const metaSpy = vi.spyOn(cinemaos, "getMeta").mockResolvedValue({
+      id: "cinemaos:movie-771",
+      type: "movie",
+      name: "Home Alone",
+      videos: [],
+    } as any);
+    const config = {
+      ...defaultConfig,
+      providers: { maccms: {} },
+      catalogs: [],
+      catalog: [],
+      stream: [Provider.MACCMS],
+    };
+
+    const result = await buildMetaHandler(
+      { id: "cinemaos:movie-771:1:1", type: "movie" } as any,
+      config as any,
+    );
+    expect(result.meta.id).toBe("cinemaos:movie-771:1:1");
+    expect(result.meta.name).toBe("Home Alone");
+    expect(metaSpy).toHaveBeenCalledTimes(1);
+
+    const catalog = await buildCatalogHandler(
+      { id: "cinemaos.movie.Netflix", type: "movie", extra: {} } as any,
+      config as any,
+    );
+    expect(catalog.metas).toEqual([]);
+
+    detailSpy.mockRestore();
+    metaSpy.mockRestore();
   });
 });
 

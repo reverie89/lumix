@@ -95,6 +95,41 @@ function retryAfterMs(header: unknown): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
+/**
+ * Fetch response headers only for a media URL: HEAD first, then a tiny GET
+ * range for hosts that reject HEAD. Returns null when no headers are
+ * obtainable; callers must fail open rather than reject a stream on a probe
+ * miss.
+ */
+export async function axiosProbeHeaders(
+  url: string,
+  timeout: number = ENV.RETRY_TIMEOUT_MS,
+): Promise<Record<string, unknown> | null> {
+  const http = getClient(url);
+  try {
+    const response = await http.head(url, {
+      timeout,
+      validateStatus: (status) => status < 400,
+    });
+    return response.headers as Record<string, unknown>;
+  } catch {
+    // Some CDNs disallow HEAD; a one-byte range reveals the same headers.
+  }
+  try {
+    const response = await http.get(url, {
+      timeout,
+      headers: { ...BROWSER_HEADERS, Range: "bytes=0-0" },
+      responseType: "stream",
+      validateStatus: (status) => status < 400,
+    });
+    const data = response.data as { destroy?: () => void } | undefined;
+    data?.destroy?.();
+    return response.headers as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export async function axiosGet<T>(
   url: string,
   config?: AxiosRequestConfig,

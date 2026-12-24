@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  CinemaosSettings,
   KubbSettings,
   KisskhSettings,
   OleSettings,
@@ -10,6 +11,11 @@ import { Provider } from "../utils/config.js";
 import { KISSKH_HIDDEN_CATALOGS, normalizeKisskhTiers } from "../source/kisskh-catalogs.js";
 import { OLE_HIDDEN_CATALOGS, normalizeOleTiers } from "../source/ole-catalogs.js";
 import { KUBB_HIDDEN_CATALOGS, normalizeKubbTiers } from "../source/kubb-catalogs.js";
+import {
+  CINEMAOS_NETWORK_OPTIONS,
+  CINEMAOS_SERVICE_OPTIONS,
+  expandCinemaosCatalogs,
+} from "../source/cinemaos-catalogs.js";
 import {
   MANIFEST_DESCRIPTION_ZH,
   PROVIDER_LABELS,
@@ -43,7 +49,7 @@ describe("buildManifest name", () => {
 
   it("lists every provider in the default manifest", () => {
     expect(buildManifest().name).toBe(
-      "lumix / kisskh | 欧乐 | 酷播 | MacCMS",
+      "lumix / kisskh | 欧乐 | 酷播 | CinemaOS | MacCMS",
     );
   });
 
@@ -99,16 +105,24 @@ describe("defaultConfig", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
     ]);
     expect(defaultConfig.stream).toEqual([
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
       Provider.MACCMS,
     ]);
     expect(
       defaultConfig.catalogs.some((id) => id.startsWith("kubb.")),
     ).toBe(true);
+    const cinemaos = defaultConfig.providers.cinemaos as CinemaosSettings;
+    expect(cinemaos.order).toEqual(["service", "network"]);
+    expect(cinemaos.service).toEqual([...CINEMAOS_SERVICE_OPTIONS]);
+    expect(cinemaos.network).toEqual([...CINEMAOS_NETWORK_OPTIONS]);
+    expect(cinemaos.streamLanguages).toEqual(["Original", "English"]);
+    expect(cinemaos).not.toHaveProperty("streamQualities");
     // MacCMS is stream-only: it never adds catalog rows
     expect(defaultConfig.providers.maccms).toEqual({});
     expect(
@@ -162,6 +176,13 @@ describe("defaultConfig", () => {
       "kubb.series.Hongkong",
       "kubb.movie.Hongkong",
       ...KUBB_HIDDEN_CATALOGS,
+      ...CINEMAOS_SERVICE_OPTIONS.flatMap((name) => [
+        `cinemaos.movie.${name}`,
+        `cinemaos.series.${name}`,
+      ]),
+      ...CINEMAOS_NETWORK_OPTIONS.map((name) => `cinemaos.series.${name}`),
+      "cinemaos.series.Search",
+      "cinemaos.movie.Search",
     ]);
   });
 
@@ -241,6 +262,11 @@ describe("buildManifest language", () => {
       ...kubb.year,
       ...kubb.quality,
       ...kubb.sort,
+      ...expandCinemaosCatalogs({
+        order: ["service", "network"],
+        service: ["__all__"],
+        network: ["__all__"],
+      }).map((id) => id.split(".")[2] ?? ""),
       // hidden search catalogs get manifest names too
       "Search",
     ]);
@@ -252,6 +278,7 @@ describe("buildManifest language", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
       Provider.MACCMS,
     ]) {
       expect(PROVIDER_LABELS[provider], `missing label for ${provider}`).toBeTruthy();

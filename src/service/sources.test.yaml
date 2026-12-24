@@ -14,6 +14,10 @@ providers:
     mirrors:
       - https://mirror-a.test
       - https://mirror-b.test
+  cinemaos:
+    label: C
+    mirrors:
+      - https://mirror-a.test
   maccms:
     ad_block: true
     sources:

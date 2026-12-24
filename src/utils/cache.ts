@@ -9,12 +9,20 @@ type CacheValue = {
 export const TTL_SECS = {
   content: 24 * 60 * 60,
   stream: 0.5 * 60 * 60,
+  // Saved availability snapshots stay visible while a refresh is queued; the
+  // refresh interval only decides when a title is stale enough to re-probe.
+  availabilityRefresh: 6 * 60 * 60,
+  // Availability snapshots/labels older than this read as unknown and are
+  // pruned at startup.
+  availabilityRetention: 7 * 24 * 60 * 60,
   // How long a "TMDB has no such title" verdict stands (search_miss rows)
   miss: 7 * 24 * 60 * 60,
 };
 export const TTL_MS = {
   content: TTL_SECS.content * 1000,
   stream: TTL_SECS.stream * 1000,
+  availabilityRefresh: TTL_SECS.availabilityRefresh * 1000,
+  availabilityRetention: TTL_SECS.availabilityRetention * 1000,
   miss: TTL_SECS.miss * 1000,
 };
 
@@ -30,7 +38,7 @@ const logger = new Logger("CACHE");
 class GlobalCache {
   private cache = new Map<string, CacheValue>();
   // Recommended default cache size in MB
-  private MAX_BYTES = 100 * 1024 * 1024;
+  private MAX_BYTES = 512 * 1024 * 1024;
   // One entry larger than this is dropped instead of stored: a huge response
   // would otherwise evict the whole cache (the eviction loop stops when the
   // map is empty) just to keep a single oversized value.

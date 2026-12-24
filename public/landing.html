@@ -292,6 +292,56 @@
                     </fieldset>
                 </div>
 
+                <!-- cinemaos section -->
+                <div class="provider-section" id="panel-cinemaos" data-provider="cinemaos" hidden>
+                    <h4 class="provider-name">CinemaOS</h4>
+
+                    <fieldset class="config-group" data-filter="quality">
+                        <legend><span data-i18n="streamQuality">Stream quality</span></legend>
+                        <p class="hint" data-i18n="streamQualityHint">None selected = all · default 1080p and above</p>
+                        <p class="hint" id="cinemaos-quality-empty" hidden data-i18n="streamOptionsEmpty">No CinemaOS options discovered yet — load a CinemaOS item, then reload this page.</p>
+                        <div class="chip-grid" id="cinemaos-quality-filters"></div>
+                    </fieldset>
+
+                    <fieldset class="config-group" data-filter="languages">
+                        <legend><span data-i18n="streamLanguages">Stream languages</span></legend>
+                        <p class="hint" data-i18n="streamLanguagesHint">None selected = all · default Original and English</p>
+                        <div class="chip-grid" id="cinemaos-language-filters"></div>
+                    </fieldset>
+
+                    <fieldset class="config-group" data-tier="service">
+                        <legend><span data-i18n="service">Service</span>
+                            <span class="legend-controls">
+                                <button type="button" class="order-btn tier-move" data-action="up"
+                                    aria-label="Move the Service group up" data-i18n-aria="moveUpService">‹</button>
+                                <button type="button" class="order-btn tier-move" data-action="down"
+                                    aria-label="Move the Service group down" data-i18n-aria="moveDownService">›</button>
+                            </span>
+                        </legend>
+                        <p class="hint" data-i18n="tierHintService">At least one tier must have picks · each service adds a series and a movies catalog ·
+                            rows appear in Stremio in this order</p>
+                        <ol class="order-list" id="cinemaos-service-order"></ol>
+                        <p class="hint" id="cinemaos-service-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="cinemaos-service-more"></div>
+                    </fieldset>
+
+                    <fieldset class="config-group" data-tier="network">
+                        <legend><span data-i18n="network">Network</span>
+                            <span class="legend-controls">
+                                <button type="button" class="order-btn tier-move" data-action="up"
+                                    aria-label="Move the Network group up" data-i18n-aria="moveUpNetwork">‹</button>
+                                <button type="button" class="order-btn tier-move" data-action="down"
+                                    aria-label="Move the Network group down" data-i18n-aria="moveDownNetwork">›</button>
+                            </span>
+                        </legend>
+                        <p class="hint" data-i18n="tierHintNetwork">At least one tier must have picks · each network adds a series catalog ·
+                            rows appear in Stremio in this order</p>
+                        <ol class="order-list" id="cinemaos-network-order"></ol>
+                        <p class="hint" id="cinemaos-network-more-label" hidden data-i18n="more">More · tap to add</p>
+                        <div class="chip-grid" id="cinemaos-network-more"></div>
+                    </fieldset>
+                </div>
+
             </section>
         </form>
 

@@ -76,6 +76,22 @@ describe("StreamService.getDbStreams", () => {
     });
   });
 
+  it("filters stored rows through the provider label predicate", async () => {
+    getStreamsJoinProvider.mockResolvedValue([
+      row({ label: "English · 1080p", url: "https://cdn.test/en.mp4" }),
+      row({ label: "Hindi · 720p", url: "https://cdn.test/hi.mp4" }),
+    ]);
+    const streams = await StreamService.getDbStreams(
+      "cinemaos:series-1396",
+      1,
+      1,
+      "L/CinemaOS",
+      (label) => label?.startsWith("English") ?? false,
+    );
+    expect(streams).toHaveLength(1);
+    expect(streams[0]?.url).toBe("https://cdn.test/en.mp4");
+  });
+
   it("queries and renders the requested season from the stored stream", async () => {
     getStreamsJoinProvider.mockResolvedValue([row({ season: "2" })]);
     const streams = await StreamService.getDbStreams(

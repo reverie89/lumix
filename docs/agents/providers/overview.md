@@ -9,9 +9,9 @@ page-side UX is in
 
 ## Provider catalogs are the single sources of truth
 
-`src/source/kisskh-catalogs.ts`, `src/source/ole-catalogs.ts` and
-`src/source/kubb-catalogs.ts` are the single sources of truth for their
-provider's categories: tier option lists, the canonical tier order
+`src/source/kisskh-catalogs.ts`, `src/source/ole-catalogs.ts`,
+`src/source/kubb-catalogs.ts` and `src/source/cinemaos-catalogs.ts` are the
+single sources of truth for their provider's categories: tier option lists, the canonical tier order
 (`*_TIER_ORDER`), `expand*Catalogs` (tier picks → catalog ids) and
 `get*Query` (catalog name → upstream API query). Option names are shared
 where the concept is shared (Korean, TVSeries, Update…; kubb's Popular/Score
@@ -24,10 +24,10 @@ change touches the catalogs file, the `TIER_OPTIONS` table in
 The `*-catalogs.test.ts` files pin the row-expansion rules.
 
 Tier picks default to the explicit sets in `src/lib/manifest.ts`
-`defaultKisskhSettings` / `defaultOleSettings` / `defaultKubbSettings` (the
-unconfigured manifest, a fresh page and a re-added provider all start from
-them); `__all__` remains a valid pick that the normalizers expand
-server-side to every option of the tier.
+`defaultKisskhSettings` / `defaultOleSettings` / `defaultKubbSettings` /
+`defaultCinemaosSettings` (the unconfigured manifest, a fresh page and a
+re-added provider all start from them); `__all__` remains a valid pick that
+the normalizers expand server-side to every option of the tier.
 
 ## kisskh mislabels types
 
@@ -57,30 +57,39 @@ maccms serve no external subtitle files — their `getSubtitles` return `[]`.
 ## Deployment sources
 
 Provider sources are deployment-only and server-private: the operator mounts
-the YAML file at `/app/sources.yaml` (see `sources.example.yaml`). The file
+the YAML file at `/app/sources.yaml` (see `sources.example.yaml`, bundled in
+the image at `/app/sources.yaml.example`). The file
 contains a `providers` map: mirror
-providers (`kisskh`, `ole`, `kubb`) have an optional operator `label` naming
-the mirror set and an ordered `mirrors` list of base URLs; stream-only
-`maccms` has ordered `sources` entries with per-base `label` and `url` (full
-MacCMS API bases), plus an optional provider-wide `ad_block`
+providers (`kisskh`, `ole`, `kubb`, `cinemaos`) have an optional operator
+`label` naming the mirror set and an ordered `mirrors` list of base URLs;
+stream-only `maccms` has ordered `sources` entries with per-base `label` and
+`url` (full MacCMS API bases), plus an optional provider-wide `ad_block`
 boolean toggling playlist ad filtering (default `true`; read at startup and
 never exposed publicly). Source addresses and labels never appear on the config
 page, manifest or public stream rows, and users cannot add or override
 sources from their configuration. A provider block's presence enables that
-provider; disabling a provider suppresses all its outbound source use.
+provider; disabling a provider suppresses its catalogs, streams and subtitles.
+Explicit provider-scoped metadata ids can still fall back to the owning
+provider (see the provider contract below).
 
 `src/service/source-resolver.ts` is the single source authority. It loads and
-validates the YAML once at startup (missing file means no sources; malformed
-YAML or schema fails fast), filters entries through `isSourceUrl`,
-deduplicates per provider by normalized key preserving the first occurrence,
-and exposes ordered URLs to scrapers:
+validates the YAML once at startup; a missing, unreadable, malformed or
+schema-invalid file logs a sanitized error and boots with zero sources instead
+of exiting, so the setup page can show the problem. It exposes a sanitized
+status (`ok`, `missing`, `unreadable`, `invalid_yaml` with line/column,
+`invalid_schema` with field paths, plus providers left with no usable sources)
+that contains no YAML text, addresses, labels or parser messages; `public.ts`
+injects it and the config page renders the warning card. It filters entries
+through `isSourceUrl`, deduplicates per provider by normalized key preserving
+the first occurrence, and exposes ordered URLs to scrapers:
 
-- kisskh and ole: normalized hostname without `www.` (`sourceHostKey`);
+- kisskh, ole and cinemaos: normalized hostname without `www.`
+  (`sourceHostKey`);
 - kubb: host family with the derived API subdomain prefix stripped
   (`kubbHostKey`);
 - maccms: full API base including path, port and query (`sourceBaseKey`).
 
-`public.ts` never receives source values. `BaseProvider.trySources` walks a
+`public.ts` receives only the sanitized status, never source values. `BaseProvider.trySources` walks a
 provider's deployment sources in configured order, skips failures, propagates
 a rate-limit error only after every source is tried, and leaves all-failure
 behavior to the caller. `MirrorFailover` (`src/service/mirror-failover.ts`)
@@ -94,6 +103,64 @@ replays cannot collide. Deployment labels and
 hostnames are never used as public stream names or group keys; every stream
 row uses the provider's public display label (`PROVIDER_LABELS`/SHORT_NAME)
 while content-level variant labels (language, group) remain visible.
+
+## CinemaOS
+
+`cinemaos-catalogs.ts` maps its Service picks (Netflix, Disney+, Prime Video,
+Hulu, Peacock, Paramount+, HBO Max, Apple TV+) to TMDB watch-provider ids and
+its Network picks (Showtime, AMC, FX, BBC One, Cartoon Network) to TMDB
+network ids. Each Service pick emits a movie and a series catalog; each
+Network pick emits a series catalog only. Fresh defaults select every Service
+and Network option from the catalogs SSOT. Catalog rows come from the site's
+`/api/tmdb` proxy (`filterMovie`/`filterTv`, `searchMovie`/`searchTv`),
+metadata from `movieData`/`tvData` (localized with `language=zh-CN` for zh
+configs), and series meta exposes real TMDB seasons. External ids encode the
+media kind and TMDB id as `movie-<id>` / `series-<id>`; Stremio ids are
+`cinemaos:movie-<id>`, `cinemaos:series-<id>:<season>:<episode>`. Playback
+fetches the watch page's `scrapeToken`, calls `/api/relay/scrape` with
+scraper `mb2` using its HMAC signature and decrypts the PBKDF2/AES-GCM
+payload into direct MP4 sources labelled by language/quality (signed query
+preserved in the DB replay url). The relay signing and decryption keys are
+public client constants isolated in `cinemaos.ts`; they are never logged or
+returned. Subtitles return `[]` in this version (captions are present in the
+scrape payload for a later follow-up).
+
+CinemaOS stream filtering lives in `cinemaos-filters.ts` as one pure label
+parser/predicate/cache-signature authority used by live scraping, persisted
+DB replay and discovery. Defaults are Original and English and 1080p-and-above
+(including 1080p; unparseable quality labels stay visible under the default
+rule), explicit empty arrays mean all, and language/quality groups combine OR
+within and AND across. Observed labels are recorded in the persistent
+`stream_option` table before user filters, seeded from existing persisted
+stream labels, and served by `GET /api/cinemaos/stream-options` (`no-store`,
+default languages pinned first); there is no hardcoded language/quality
+allowlist beyond the default selections. Each CinemaOS candidate is
+title-guarded by probing its served `Content-Disposition` filename: a clear
+different title is rejected before persistence, while missing/generic headers
+fail open; the verdict is cached for the stream TTL. Both the provider and
+outer stream cache keys include the normalized filter signature.
+
+CinemaOS catalog and search rows use stored per-title availability snapshots:
+`stream_availability` stores the latest successful observation timestamp and
+`stream_availability_label` stores that observation's exact labels. A
+successful probe or stream scrape replaces the label snapshot (an empty
+observation records a streamless title; failed probes leave the last-known
+snapshot untouched). Two TTLs live with the other cache TTLs in
+`src/utils/cache.ts`: `TTL_MS.availabilityRefresh` (6h) decides when a known
+title is stale and queued for refresh, while `TTL_MS.availabilityRetention`
+(7d, also the startup prune cutoff) decides when a snapshot is forgotten and
+reads as unknown. A row is visible when its snapshot is within retention and
+at least one label matches the active filters; stale known rows stay visible
+while a refresh is queued, and unknown, streamless and filter-mismatched rows
+are hidden. Catalog/search metadata is cached raw for 4h and filtered per
+request through `BaseProvider.filterCatalogMetas` (CinemaOS override), so new
+observations and refresh state take effect without cache-key revisions. Boot
+warming and every catalog/search response (including cache hits) enqueue
+unknown or stale titles into the serial, paced background probe queue
+(`src/service/probe-queue.ts`); refresh is demand-driven (there is no
+periodic sweep), completed tasks can be re-enqueued after expiry, and
+transient failures retry on a later trigger. Discovered labels still feed the
+cumulative global `stream_option` list for the config page.
 
 ## Stream-only providers
 
@@ -140,11 +207,14 @@ The abstract `BaseProvider` (`src/source/provider.ts`) owns the shared
 stream template and source retry helper; a scraper implements the
 catalog/meta/subtitle methods plus the stream hooks, with
 `getMeta`/`getSubtitles` still accepting the optional `config` for language
-and enablement context, not per-user sources. Its `playbackUrl` hook wraps
-live and DB-replayed stream response URLs origin-independently before
-provider/response caching while `dbStreamUrl` continues to own the raw
-persisted URL; MacCMS uses it for its `/hls` proxy path when ad filtering is
-enabled. `getMeta` resolves its provider detail id
+and enablement context, not per-user sources. `BaseProvider` exposes opt-in
+`allowsStreamLabel` and `streamCacheKey` hooks for providers whose stream rows
+depend on config filters (CinemaOS), applied to both live and persisted rows.
+Its `playbackUrl` hook wraps live and DB-replayed stream response URLs
+origin-independently before provider/response caching while `dbStreamUrl`
+continues to own the raw persisted URL; MacCMS uses it for its `/hls` proxy
+path when ad filtering is enabled.
+`getMeta` resolves its provider detail id
 through `BaseProvider.resolveDetailId` (the content's provider id when
 present, otherwise a title search) and returns `null` when the provider has
 no match; handler fallthrough and returned-meta ids live in
@@ -156,7 +226,8 @@ from catalogs; catalogs and streams remain config-gated. `Provider`/`Prefix`/`Us
 ### Adding a provider
 
 A new scraper class + a `*-catalogs.ts` + `Provider`/`Prefix` enum entries +
-a settings type in `config.ts` + defaults in `manifest.ts` + a color-coded
+a settings type in `config.ts` + `cinemaosId`-style id field wiring +
+defaults in `manifest.ts` + a color-coded
 config-page section (`landing.html`, `landing.js`, a `style.css` accent) +
 its source entry in `sources.example.yaml` and the source resolver's
 provider map. A stream-only provider skips the catalogs file and tier

@@ -75,9 +75,9 @@ async function warmCache() {
     for (const skip of skips) {
       const url =
         skip === 0 ? board : board.replace(/\.json$/, `/skip=${skip}.json`);
-      if ((await pacedFetch(url)) === 0) {
-        break;
-      }
+      // Availability filtering can hide every row on a page before probes
+      // fill in; always warm both pages so every catalog title can be probed.
+      await pacedFetch(url);
     }
   }
   if (failures > 0) {

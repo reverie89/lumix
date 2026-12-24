@@ -104,7 +104,30 @@ describe("deployment source resolution", () => {
     ]);
   });
 
+  it("resolves cinemaos mirror sets like the other mirror providers", () => {
+    const sources = resolveSources(
+      parseSourcesYaml(`
+        providers:
+          cinemaos:
+            label: CinemaOS
+            mirrors:
+              - https://source-a.example/
+              - https://www.source-a.example
+      `),
+    );
+    expect(sources[Provider.CINEMAOS]).toEqual([
+      {
+        url: "https://source-a.example/",
+        key: "source-a.example",
+        label: "CinemaOS",
+      },
+    ]);
+  });
+
   it("loads the configured test fixture and exposes URLs without labels", () => {
+    expect(providerSourceUrls(Provider.CINEMAOS)).toEqual([
+      "https://mirror-a.test",
+    ]);
     expect(providerSourceUrls(Provider.KISSKH)).toEqual([
       "https://mirror-a.test",
       "https://mirror-b.test",
@@ -229,6 +252,7 @@ describe("source status", () => {
     expect(providersWithoutSources(sources)).toEqual([
       Provider.OLE,
       Provider.KUBB,
+      Provider.CINEMAOS,
       Provider.MACCMS,
     ]);
   });
@@ -237,6 +261,6 @@ describe("source status", () => {
     const status = getSourcesStatus();
     expect(status.file).toEqual({ state: "ok" });
     expect(status.providersWithoutSources).toEqual([]);
-    expect(JSON.stringify(status)).not.toContain("kisskh.test");
+    expect(JSON.stringify(status)).not.toContain("mirror-a.test");
   });
 });

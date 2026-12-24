@@ -55,6 +55,15 @@ import {
   KUBB_HIDDEN_CATALOGS,
   normalizeKubbTiers,
 } from "../../source/kubb-catalogs.js";
+import {
+  CINEMAOS_HIDDEN_CATALOGS,
+  expandCinemaosCatalogs,
+  normalizeCinemaosTiers,
+} from "../../source/cinemaos-catalogs.js";
+import {
+  DEFAULT_CINEMAOS_STREAM_LANGUAGES,
+  normalizeStreamFilterValues,
+} from "../../source/cinemaos-filters.js";
 import { SHORT_NAME } from "../../utils/constant.js";
 import { ENV } from "../../utils/env.js";
 import { Logger } from "../../utils/logger.js";
@@ -227,10 +236,22 @@ const subtitlesLimiter = getLimiter(
 // memory skips the budget, and so does the boot's own warm traffic
 // ("x-lumix-warm", the same marker visitLog drops) — otherwise a restart
 // inside the window would burn the loopback budget mid-warm-up
+function configFromCatalogPath(path: string): UserConfig {
+  const segments = path.split("/").filter(Boolean);
+  const resource = segments.indexOf("catalog");
+  if (resource <= 0) return defaultConfig;
+  try {
+    return decodeConfig(segments[resource - 1] ?? "");
+  } catch {
+    return defaultConfig;
+  }
+}
+
 const catalogLimiterWithBypass: MiddlewareHandler = async (c, next) => {
+  const path = new URL(c.req.raw.url).pathname;
   if (
     c.req.header("x-lumix-warm") ||
-    catalogCacheHit(new URL(c.req.raw.url).pathname)
+    catalogCacheHit(path, configFromCatalogPath(path))
   ) {
     return next();
   }
@@ -325,6 +346,7 @@ const KNOWN_PROVIDERS: readonly Provider[] = [
   Provider.KISSKH,
   Provider.OLE,
   Provider.KUBB,
+  Provider.CINEMAOS,
   Provider.MACCMS,
 ];
 
@@ -436,6 +458,36 @@ function normalizeConfig(raw: any): UserConfig {
         { ...tiers },
         expandOleCatalogs(tiers),
         OLE_HIDDEN_CATALOGS,
+      );
+    } else if (provider === Provider.CINEMAOS) {
+      const tiers = normalizeCinemaosTiers({
+        order: asStringArray(rawSettings.order),
+        service: asStringArray(rawSettings.service),
+        network: asStringArray(rawSettings.network),
+      });
+      // Absent languages use the Original + English default; an explicit [] means all.
+      const streamLanguages = Array.isArray(rawSettings.streamLanguages)
+        ? normalizeStreamFilterValues(
+            asStringArray(rawSettings.streamLanguages),
+          )
+        : [...DEFAULT_CINEMAOS_STREAM_LANGUAGES];
+      // Absent qualities keep the server's 1080p-and-above default rule;
+      // an explicit [] means all qualities.
+      const streamQualities = Array.isArray(rawSettings.streamQualities)
+        ? normalizeStreamFilterValues(
+            asStringArray(rawSettings.streamQualities),
+          )
+        : undefined;
+      addProviderBlock(
+        config,
+        provider,
+        {
+          ...tiers,
+          streamLanguages,
+          ...(streamQualities !== undefined ? { streamQualities } : {}),
+        },
+        expandCinemaosCatalogs(tiers),
+        CINEMAOS_HIDDEN_CATALOGS,
       );
     }
   }

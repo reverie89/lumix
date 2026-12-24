@@ -22,6 +22,8 @@
   --ole-on-accent: #072711;
   --kubb-accent: #78d9ec;
   --kubb-on-accent: #062e3f;
+  --cinemaos-accent: #f28b82;
+  --cinemaos-on-accent: #3c0908;
   /* MacCMS takes the matching amber so the stream-only provider reads
      apart from the three catalog providers */
   --maccms-accent: #fdd663;
@@ -386,6 +388,10 @@ p:first-child {
   --provider-accent: var(--kubb-accent);
   --provider-on-accent: var(--kubb-on-accent);
 }
+.provider-section[data-provider="cinemaos"] {
+  --provider-accent: var(--cinemaos-accent);
+  --provider-on-accent: var(--cinemaos-on-accent);
+}
 .provider-section[data-provider="maccms"] {
   --provider-accent: var(--maccms-accent);
   --provider-on-accent: var(--maccms-on-accent);
@@ -418,6 +424,10 @@ p:first-child {
   background: var(--kubb-accent);
   color: var(--kubb-on-accent);
 }
+#catalog-provider-order .order-row[data-value="cinemaos"] .order-index {
+  background: var(--cinemaos-accent);
+  color: var(--cinemaos-on-accent);
+}
 #catalog-provider-more .chip[data-value="kisskh"] {
   border-color: var(--kisskh-accent);
   color: var(--kisskh-accent);
@@ -429,6 +439,10 @@ p:first-child {
 #catalog-provider-more .chip[data-value="kubb"] {
   border-color: var(--kubb-accent);
   color: var(--kubb-accent);
+}
+#catalog-provider-more .chip[data-value="cinemaos"] {
+  border-color: var(--cinemaos-accent);
+  color: var(--cinemaos-accent);
 }
 #stream-only-more .chip[data-value="maccms"] {
   border-color: var(--maccms-accent);

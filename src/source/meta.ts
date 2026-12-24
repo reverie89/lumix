@@ -21,6 +21,7 @@ export interface ContentId {
   kisskhId?: string;
   oleId?: string;
   kubbId?: string;
+  cinemaosId?: string;
 }
 
 /** Non-empty title variants in lookup order: display title, then original. */

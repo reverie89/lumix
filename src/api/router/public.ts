@@ -2,7 +2,9 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { defaultConfig } from "../../lib/manifest.js";
 import { ENV } from "../../utils/env.js";
+import { Provider } from "../../utils/config.js";
 import { getSourcesStatus } from "../../service/source-resolver.js";
+import { getStreamOptions } from "../../service/stream-options.js";
 import { APP_VERSION } from "../../utils/version.js";
 import { assetHash, renderTemplate } from "./template.js";
 
@@ -15,10 +17,10 @@ const getLandingPage = () => {
   const html = renderTemplate("landing.html", {
     VERSION: APP_VERSION,
     DEFAULT_CONFIG: JSON.stringify(defaultConfig),
-    SOURCES_STATUS: JSON.stringify(getSourcesStatus()),
     // The tagline only credits TMDB on deployments that actually enrich with
     // it; both languages' credit text ships as one payload the page appends
     // to its (localized) tagline
+    SOURCES_STATUS: JSON.stringify(getSourcesStatus()),
     TMDB_CREDIT: JSON.stringify(
       ENV.TMDB_API_KEY
         ? { en: " Metadata provided by TMDB.", zh: " 元数据由 TMDB 提供。" }
@@ -45,6 +47,15 @@ publicRouter.on("GET", ["/", "/configure", "/:configBase64/configure"], (c) => {
   // must revalidate on every load (it is tiny; assets stay cached)
   c.header("cache-control", "no-cache");
   return c.html(html);
+});
+publicRouter.get("/api/cinemaos/stream-options", async (c) => {
+  // Observed labels change as streams are scraped; never cache stale lists.
+  c.header("cache-control", "no-store");
+  try {
+    return c.json(await getStreamOptions(Provider.CINEMAOS));
+  } catch {
+    return c.json({ languages: [], qualities: [] });
+  }
 });
 publicRouter.use(
   "/*",

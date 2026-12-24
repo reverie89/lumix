@@ -55,6 +55,7 @@ const sourcesFileSchema = z
         kisskh: mirrorProviderSchema.optional(),
         ole: mirrorProviderSchema.optional(),
         kubb: mirrorProviderSchema.optional(),
+        cinemaos: mirrorProviderSchema.optional(),
         maccms: maccmsProviderSchema.optional(),
       })
       .strict(),
@@ -147,6 +148,7 @@ function sourceKey(provider: Provider, url: string): string | null {
   switch (provider) {
     case Provider.KISSKH:
     case Provider.OLE:
+    case Provider.CINEMAOS:
       return sourceHostKey(url);
     case Provider.KUBB:
       return kubbHostKey(url);
@@ -208,6 +210,10 @@ export function resolveSources(
     [Provider.KUBB]: parseSources(
       Provider.KUBB,
       readSourceEntries(file, Provider.KUBB),
+    ),
+    [Provider.CINEMAOS]: parseSources(
+      Provider.CINEMAOS,
+      readSourceEntries(file, Provider.CINEMAOS),
     ),
     [Provider.MACCMS]: parseSources(
       Provider.MACCMS,

@@ -6,11 +6,12 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   isNotNull,
   sql,
 } from "drizzle-orm";
 import type { ContentDetail } from "../source/meta.js";
-import { isExpired } from "../utils/cache.js";
+import { isExpired, TTL_MS } from "../utils/cache.js";
 import { handleError } from "../utils/error.js";
 import { Logger } from "../utils/logger.js";
 import { db } from "./drizzle.js";
@@ -21,6 +22,11 @@ import {
   type EProviderContent,
 } from "./schema/provider_content.js";
 import { stream, StreamInsert } from "./schema/stream.js";
+import { streamOption } from "./schema/stream_option.js";
+import {
+  streamAvailability,
+  streamAvailabilityLabel,
+} from "./schema/stream_availability.js";
 import { ESubtitleInsert, subtitle } from "./schema/subtitle.js";
 import { ESearchMissInsert, searchMiss } from "./schema/search_miss.js";
 import { meta } from "./schema/meta.js";
@@ -143,6 +149,19 @@ export async function pruneExpiredRows() {
     ] as const) {
       const result = await db.run(
         sql`DELETE FROM ${table} WHERE ttl IS NOT NULL AND updated_at + ttl < ${now}`,
+      );
+      const removed = Number(result.changes ?? 0);
+      if (removed > 0) {
+        logger.log(`Pruned ${removed} expired ${name} rows`);
+      }
+    }
+    const availabilityCutoff = now - TTL_MS.availabilityRetention;
+    for (const [name, table] of [
+      ["stream availability label", streamAvailabilityLabel],
+      ["stream availability", streamAvailability],
+    ] as const) {
+      const result = await db.run(
+        sql`DELETE FROM ${table} WHERE updated_at < ${availabilityCutoff}`,
       );
       const removed = Number(result.changes ?? 0);
       if (removed > 0) {
@@ -283,6 +302,153 @@ export async function getStreamsJoinProvider(
 export async function getCountStream() {
   const number = await db.select({ count: count(stream.id) }).from(stream);
   return number;
+}
+
+// STREAM OPTIONS (discovered CinemaOS language/quality labels)
+export async function upsertStreamOptions(
+  provider: string,
+  kind: "language" | "quality",
+  values: string[],
+) {
+  if (values.length === 0) return;
+  try {
+    await db
+      .insert(streamOption)
+      .values(values.map((value) => ({ provider, kind, value })))
+      .onConflictDoNothing();
+  } catch (e) {
+    handleError(e, logger, `Failed to upsert ${kind} stream options`);
+  }
+}
+
+export async function getStreamOptions(provider: string) {
+  const rows = await db
+    .select({ kind: streamOption.kind, value: streamOption.value })
+    .from(streamOption)
+    .where(eq(streamOption.provider, provider));
+  return rows;
+}
+
+export async function getStreamLabels(provider: string): Promise<string[]> {
+  const rows = await db
+    .select({ label: stream.label })
+    .from(stream)
+    .where(and(eq(stream.provider, provider), isNotNull(stream.label)));
+  return rows.flatMap((row) => (row.label ? [row.label] : []));
+}
+
+// STREAM AVAILABILITY (observed raw labels per provider title)
+export interface StreamAvailabilityAttemptRecord {
+  externalId: string;
+  updatedAt: Date;
+}
+
+export interface StreamAvailabilityLabelRecord {
+  externalId: string;
+  label: string;
+  updatedAt: Date;
+}
+
+export async function recordStreamAvailability(
+  provider: string,
+  externalId: string,
+  labels: string[],
+  observedAt: Date,
+): Promise<boolean> {
+  try {
+    db.transaction((tx) => {
+      tx.insert(streamAvailability)
+        .values({ provider, externalId, updatedAt: observedAt })
+        .onConflictDoUpdate({
+          target: [streamAvailability.provider, streamAvailability.externalId],
+          set: { updatedAt: observedAt },
+        })
+        .run();
+      // Each successful observation replaces the title's label snapshot so
+      // labels that stopped appearing disappear on the next observation.
+      tx.delete(streamAvailabilityLabel)
+        .where(
+          and(
+            eq(streamAvailabilityLabel.provider, provider),
+            eq(streamAvailabilityLabel.externalId, externalId),
+          ),
+        )
+        .run();
+      if (labels.length > 0) {
+        tx.insert(streamAvailabilityLabel)
+          .values(
+            labels.map((label) => ({
+              provider,
+              externalId,
+              label,
+              updatedAt: observedAt,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: [
+              streamAvailabilityLabel.provider,
+              streamAvailabilityLabel.externalId,
+              streamAvailabilityLabel.label,
+            ],
+            set: { updatedAt: observedAt },
+          })
+          .run();
+      }
+    });
+    return true;
+  } catch (e) {
+    handleError(e, logger, `Failed to record stream availability ${externalId}`);
+    return false;
+  }
+}
+
+export async function getStreamAvailabilityAttempts(
+  provider: string,
+  externalIds: string[],
+): Promise<StreamAvailabilityAttemptRecord[]> {
+  if (externalIds.length === 0) return [];
+  try {
+    return await db
+      .select({
+        externalId: streamAvailability.externalId,
+        updatedAt: streamAvailability.updatedAt,
+      })
+      .from(streamAvailability)
+      .where(
+        and(
+          eq(streamAvailability.provider, provider),
+          inArray(streamAvailability.externalId, [...new Set(externalIds)]),
+        ),
+      );
+  } catch (e) {
+    handleError(e, logger, `Failed to read stream availability attempts`);
+    return [];
+  }
+}
+
+export async function getStreamAvailabilityLabelRows(
+  provider: string,
+  externalIds: string[],
+): Promise<StreamAvailabilityLabelRecord[]> {
+  if (externalIds.length === 0) return [];
+  try {
+    return await db
+      .select({
+        externalId: streamAvailabilityLabel.externalId,
+        label: streamAvailabilityLabel.label,
+        updatedAt: streamAvailabilityLabel.updatedAt,
+      })
+      .from(streamAvailabilityLabel)
+      .where(
+        and(
+          eq(streamAvailabilityLabel.provider, provider),
+          inArray(streamAvailabilityLabel.externalId, [...new Set(externalIds)]),
+        ),
+      );
+  } catch (e) {
+    handleError(e, logger, `Failed to read stream availability labels`);
+    return [];
+  }
 }
 
 // SUBTITLES

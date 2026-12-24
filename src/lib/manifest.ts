@@ -8,6 +8,7 @@ import {
 } from "@stremio-addon/sdk";
 import type {
   ConfigLanguage,
+  CinemaosSettings,
   KubbSettings,
   KisskhSettings,
   MaccmsSettings,
@@ -27,6 +28,13 @@ import {
   expandKubbCatalogs,
   KUBB_HIDDEN_CATALOGS,
 } from "../source/kubb-catalogs.js";
+import {
+  CINEMAOS_HIDDEN_CATALOGS,
+  CINEMAOS_NETWORK_OPTIONS,
+  CINEMAOS_SERVICE_OPTIONS,
+  expandCinemaosCatalogs,
+} from "../source/cinemaos-catalogs.js";
+import { DEFAULT_CINEMAOS_STREAM_LANGUAGES } from "../source/cinemaos-filters.js";
 import {
   MANIFEST_DESCRIPTION_ZH,
   PROVIDER_LABELS,
@@ -71,18 +79,26 @@ const defaultKubbSettings: KubbSettings = {
 };
 
 // Stream-only providers have no user settings; their deployment sources live
-// in env only.
+// in sources.yaml only.
 const defaultMaccmsSettings: MaccmsSettings = {};
 
-// kisskh, then 欧乐, then 酷播, then the stream-only MacCMS — the same shape
-// normalizeConfig produces for a decoded config carrying all four providers
-// (hidden search rows close each catalog provider's block).
+const defaultCinemaosSettings: CinemaosSettings = {
+  order: ["service", "network"],
+  service: [...CINEMAOS_SERVICE_OPTIONS],
+  network: [...CINEMAOS_NETWORK_OPTIONS],
+  streamLanguages: [...DEFAULT_CINEMAOS_STREAM_LANGUAGES],
+};
+
+// kisskh, then 欧乐, then 酷播, then CinemaOS, then the stream-only MacCMS —
+// the same shape normalizeConfig produces for a decoded config carrying all
+// five providers (hidden search rows close each catalog provider's block).
 export const defaultConfig: UserConfig = {
   language: "en",
   providers: {
     kisskh: defaultKisskhSettings,
     ole: defaultOleSettings,
     kubb: defaultKubbSettings,
+    cinemaos: defaultCinemaosSettings,
     maccms: defaultMaccmsSettings,
   },
   catalogs: [
@@ -92,12 +108,20 @@ export const defaultConfig: UserConfig = {
     ...OLE_HIDDEN_CATALOGS,
     ...expandKubbCatalogs(defaultKubbSettings),
     ...KUBB_HIDDEN_CATALOGS,
+    ...expandCinemaosCatalogs(defaultCinemaosSettings),
+    ...CINEMAOS_HIDDEN_CATALOGS,
   ],
-  catalog: [Provider.KISSKH, Provider.OLE, Provider.KUBB],
+  catalog: [
+    Provider.KISSKH,
+    Provider.OLE,
+    Provider.KUBB,
+    Provider.CINEMAOS,
+  ],
   stream: [
     Provider.KISSKH,
     Provider.OLE,
     Provider.KUBB,
+    Provider.CINEMAOS,
     Provider.MACCMS,
   ],
 };
@@ -160,6 +184,7 @@ const baseManifest: Manifest = {
     Prefix.KISSKH,
     Prefix.OLE,
     Prefix.KUBB,
+    Prefix.CINEMAOS,
   ],
   types: ["movie", "series"],
   name: APP_NAME,
@@ -210,6 +235,7 @@ export function buildManifest(config?: UserConfig, origin = "") {
         Prefix.KISSKH,
         Prefix.OLE,
         Prefix.KUBB,
+        Prefix.CINEMAOS,
       ],
     };
     manifest.resources.push(metaResource);
