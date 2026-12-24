@@ -51,8 +51,11 @@ a source is any http(s) URL). Subtitles are separate:
 `isSubtitleSourceHost` (`kisskh-catalogs.ts`) owns the static `/subtitle`
 allowlist, its tests pin the tricky cases (a lookalike host built on an
 allowlisted domain must not pass), and other-host origins are admitted at
-runtime via the seen-subtitle-origin registry in `kisskh.ts`. ole, kubb and
-maccms serve no external subtitle files — their `getSubtitles` return `[]`.
+runtime via the seen-subtitle-origin registry shared by kisskh and CinemaOS
+(`src/service/resource/subtitle-origin.ts`). Subtitles fetched from either
+provider go through the shared VTT conversion proxy
+(`src/service/resource/subtitle-vtt.ts`). ole, kubb and maccms serve no
+external subtitle files — their `getSubtitles` return `[]`.
 
 ## Deployment sources
 
@@ -94,7 +97,7 @@ provider's deployment sources in configured order, skips failures, propagates
 a rate-limit error only after every source is tried, and leaves all-failure
 behavior to the caller. `MirrorFailover` (`src/service/mirror-failover.ts`)
 owns per-origin health memory and its tests pin the selection algorithm.
-Catalog, search, meta and kisskh subtitles retry through it; kubb fetches
+Catalog, search, meta and kisskh/CinemaOS subtitles retry through it; kubb fetches
 each family's page cert independently and re-signs once per family. Stream
 generation tries every deployment source in order, skips failing sources and
 deduplicates identical resolved playback URLs. Persisted stream rows key by
@@ -122,8 +125,11 @@ scraper `mb2` using its HMAC signature and decrypts the PBKDF2/AES-GCM
 payload into direct MP4 sources labelled by language/quality (signed query
 preserved in the DB replay url). The relay signing and decryption keys are
 public client constants isolated in `cinemaos.ts`; they are never logged or
-returned. Subtitles return `[]` in this version (captions are present in the
-scrape payload for a later follow-up).
+returned. The same decrypted payload carries sidecar caption tracks; subtitles
+map them to Stremio tracks through the shared VTT proxy, using the same mirror
+retry and title-match guard as streams. Caption URLs must be http(s), stay
+query-preserving and register their origin with the subtitle proxy. Tracks are
+served only when the scrape produced at least one title-verified stream source.
 
 CinemaOS stream filtering lives in `cinemaos-filters.ts` as one pure label
 parser/predicate/cache-signature authority used by live scraping, persisted

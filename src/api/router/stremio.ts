@@ -28,7 +28,7 @@ import {
   UserConfig,
   providerIdPrefix,
 } from "../../utils/config.js";
-import { getSubtitleVtt } from "../../source/kisskh-subtitle.js";
+import { getSubtitleVtt } from "../../service/resource/subtitle-vtt.js";
 import {
   expandKisskhCatalogs,
   getKisskhQuery,
@@ -36,7 +36,7 @@ import {
   KISSKH_HIDDEN_CATALOGS,
   normalizeKisskhTiers,
 } from "../../source/kisskh-catalogs.js";
-import { isSeenSubtitleOrigin } from "../../source/kisskh.js";
+import { isSeenSubtitleOrigin } from "../../service/resource/subtitle-origin.js";
 import {
   isSeenHlsOrigin,
   rememberHlsOrigin,

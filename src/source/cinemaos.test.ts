@@ -14,11 +14,13 @@ import {
   generateScrapeSecret,
   mapCinemaosMeta,
   mapCinemaosPreview,
+  mapScrapeCaptions,
   mapScrapeSources,
   mediaFilenameFromHeaders,
   mediaFilenameMatchesTitles,
   parseCinemaosExternalId,
 } from "./cinemaos.js";
+import { isSeenSubtitleOrigin } from "../service/resource/subtitle-origin.js";
 
 describe("CinemaOS external ids", () => {
   it("round-trips typed TMDB ids", () => {
@@ -75,6 +77,144 @@ describe("CinemaOS scrape signing and payloads", () => {
       extractScrapeToken(`<script>{"scrapeToken":"${token}","initialSeason":1}`),
     ).toBe(token);
     expect(extractScrapeToken("<html></html>")).toBeNull();
+  });
+
+  it("maps caption tracks with normalized languages and drops invalid entries", () => {
+    expect(
+      mapScrapeCaptions({
+        captions: [
+          {
+            url: "https://sub-a.test/en.srt?token=1",
+            language: "English",
+            label: "English",
+          },
+          {
+            url: "https://sub-a.test/en.srt?token=1",
+            language: "English",
+            label: "Duplicate",
+          },
+          {
+            url: "https://sub-b.test/fil.srt",
+            language: "Filipino",
+          },
+          {
+            url: "https://sub-b.test/ha.srt",
+            language: "HA",
+            label: "HA",
+          },
+          {
+            url: "https://sub-b.test/unknown.srt",
+            language: "Klingon",
+            label: "Klingon",
+          },
+          { url: "ftp://sub-c.test/x.srt", language: "English" },
+          { url: "http://[", language: "English" },
+          { url: "https://sub-c.test/no-lang.srt" },
+        ],
+      }),
+    ).toEqual([
+      {
+        url: "https://sub-a.test/en.srt?token=1",
+        lang: "eng",
+        label: "English",
+      },
+      { url: "https://sub-b.test/fil.srt", lang: "tgl", label: "Filipino" },
+      { url: "https://sub-b.test/ha.srt", lang: "hau", label: "HA" },
+      {
+        url: "https://sub-b.test/unknown.srt",
+        lang: "klingon",
+        label: "Klingon",
+      },
+    ]);
+  });
+
+  it("serves verified scrape captions as subtitle tracks and registers their origins", async () => {
+    const scraper = new CinemaosScraper(Provider.CINEMAOS);
+    const resolveSpy = vi
+      .spyOn(scraper as any, "resolveStreamTarget")
+      .mockResolvedValue("movie-1");
+    const scrapeSpy = vi
+      .spyOn(scraper as any, "scrapeSource")
+      .mockResolvedValue({
+        sources: [
+          { url: "https://video.test/movie.mp4", label: "English · 1080p" },
+        ],
+        captions: mapScrapeCaptions({
+          captions: [
+            {
+              url: "https://sub-track.test/en.srt?token=1",
+              language: "English",
+              label: "English",
+            },
+          ],
+        }),
+      });
+    const trySpy = vi
+      .spyOn(scraper as any, "trySources")
+      .mockImplementation(async (run: any) => run("https://source-a.test"));
+    expect(
+      await scraper.getSubtitles(
+        {
+          id: "cinemaos:movie-1",
+          cinemaosId: "movie-1",
+          type: "movie",
+          title: "Test Movie",
+          year: 2020,
+        } as any,
+        undefined,
+      ),
+    ).toEqual([
+      {
+        id: "cinemaos-0",
+        lang: "eng",
+        label: "English",
+        url: "https://sub-track.test/en.srt?token=1",
+      },
+    ]);
+    expect(isSeenSubtitleOrigin("https://sub-track.test")).toBe(true);
+    resolveSpy.mockRestore();
+    scrapeSpy.mockRestore();
+    trySpy.mockRestore();
+  });
+
+  it("drops captions when no scrape source passed the title guard", async () => {
+    const scraper = new CinemaosScraper(Provider.CINEMAOS);
+    const resolveSpy = vi
+      .spyOn(scraper as any, "resolveStreamTarget")
+      .mockResolvedValue("movie-2");
+    const scrapeSpy = vi
+      .spyOn(scraper as any, "scrapeSource")
+      .mockResolvedValue({
+        sources: [],
+        captions: mapScrapeCaptions({
+          captions: [
+            {
+              url: "https://sub-denied.test/en.srt",
+              language: "English",
+              label: "English",
+            },
+          ],
+        }),
+      });
+    const trySpy = vi
+      .spyOn(scraper as any, "trySources")
+      .mockImplementation(async (run: any) => run("https://source-a.test"));
+    expect(
+      await scraper.getSubtitles(
+        {
+          id: "cinemaos:movie-2",
+          cinemaosId: "movie-2",
+          type: "movie",
+          title: "Test Movie",
+          year: 2020,
+        } as any,
+        undefined,
+      ),
+    ).toEqual([]);
+    expect(isSeenSubtitleOrigin("https://sub-denied.test")).toBe(false);
+    resolveSpy.mockRestore();
+    scrapeSpy.mockRestore();
+    trySpy.mockRestore();
   });
 });
 

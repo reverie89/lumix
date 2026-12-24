@@ -15,6 +15,7 @@ import { token_sort_ratio } from "fuzzball";
 import { MirrorFailover } from "../service/mirror-failover.js";
 import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
+import { rememberSubtitleOrigin } from "../service/resource/subtitle-origin.js";
 import {
   CinemaosSettings,
   Prefix,
@@ -33,8 +34,9 @@ import {
   recordObservedTitleLabels,
 } from "../service/stream-availability.js";
 import { RateLimitError } from "../utils/error.js";
-import { normalize, safeYear } from "../utils/format.js";
+import { normalize, parseOrigin, safeYear } from "../utils/format.js";
 import { findTitleMatch } from "../utils/fuse.js";
+import { iso639FromLanguageName } from "../utils/language.js";
 import { Logger } from "../utils/logger.js";
 import { getCinemaosQuery } from "./cinemaos-catalogs.js";
 import {
@@ -105,14 +107,32 @@ interface DecodedScrapeSource {
   provider?: string;
 }
 
+interface DecodedScrapeCaption {
+  url?: string;
+  language?: string;
+  label?: string;
+}
+
 export interface DecodedScrapePayload {
   name?: string;
   sources?: Record<string, DecodedScrapeSource>;
+  captions?: DecodedScrapeCaption[];
 }
 
 export interface MappedScrapeSource {
   url: string;
   label: string;
+}
+
+export interface MappedScrapeCaption {
+  url: string;
+  lang: string;
+  label: string;
+}
+
+export interface ScrapeResult {
+  sources: MappedScrapeSource[];
+  captions: MappedScrapeCaption[];
 }
 
 // Public client-bundle constants the site uses to sign scrape requests and
@@ -213,6 +233,35 @@ export function mapScrapeSources(
     const quality = source.quality?.trim() || "";
     const label = formatCinemaosStreamLabel(language, quality);
     out.push({ url, label });
+  }
+  return out;
+}
+
+export function mapScrapeCaptions(
+  decoded: DecodedScrapePayload,
+): MappedScrapeCaption[] {
+  const out: MappedScrapeCaption[] = [];
+  const seen = new Set<string>();
+  const captions = Array.isArray(decoded.captions) ? decoded.captions : [];
+  for (const caption of captions) {
+    if (!caption || typeof caption !== "object") continue;
+    const url = typeof caption.url === "string" ? caption.url.trim() : "";
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    try {
+      new URL(url);
+    } catch {
+      continue;
+    }
+    const rawLanguage =
+      typeof caption.language === "string" ? caption.language.trim() : "";
+    const rawLabel =
+      typeof caption.label === "string" ? caption.label.trim() : "";
+    const languageSource = rawLanguage || rawLabel;
+    if (!languageSource) continue;
+    const lang =
+      iso639FromLanguageName(languageSource) || languageSource.toLowerCase();
+    seen.add(url);
+    out.push({ url, lang, label: rawLabel || rawLanguage });
   }
   return out;
 }
@@ -542,7 +591,7 @@ export class CinemaosScraper extends BaseProvider {
     scrapeType: "movie" | "tv",
     seasonId?: string,
     episodeId?: string,
-  ): Promise<MappedScrapeSource[] | null> {
+  ): Promise<ScrapeResult | null> {
     const watchPath =
       scrapeType === "movie"
         ? `/watch/movie/${parsed.tmdbId}`
@@ -589,7 +638,9 @@ export class CinemaosScraper extends BaseProvider {
     const decoded = decryptScrapePayload(payload.data);
     if (!decoded) return null;
     const mapped = mapScrapeSources(decoded);
-    if (mapped.length === 0) return [];
+    if (mapped.length === 0) {
+      return { sources: [], captions: [] };
+    }
     const titleAllowed = await Promise.all(
       mapped.map((row) => this.sourceTitleAllowed(row.url, content)),
     );
@@ -599,7 +650,7 @@ export class CinemaosScraper extends BaseProvider {
         `Rejected ${mapped.length - validRows.length} source(s) | title mismatch | ${content.title}`,
       );
     }
-    return validRows;
+    return { sources: validRows, captions: mapScrapeCaptions(decoded) };
   }
 
   private language(config?: UserConfig): string {
@@ -791,7 +842,7 @@ export class CinemaosScraper extends BaseProvider {
     let sawRows = false;
     const streams = await this.trySources<Stream[]>(async (source) => {
       const base = this.getBaseUrl(config, source);
-      const validRows = await this.scrapeSource(
+      const scrape = await this.scrapeSource(
         base,
         parsed,
         content,
@@ -799,8 +850,9 @@ export class CinemaosScraper extends BaseProvider {
         seasonId,
         episodeId,
       );
-      if (validRows === null) return null;
+      if (scrape === null) return null;
       sawValidScrape = true;
+      const validRows = scrape.sources;
       if (validRows.length === 0) return null;
       sawRows = true;
       await this.observeLabels(
@@ -863,7 +915,7 @@ export class CinemaosScraper extends BaseProvider {
     for (const source of providerSourceUrls(this.name)) {
       try {
         const base = this.getBaseUrl(undefined, source);
-        const rows = await this.scrapeSource(
+        const scrape = await this.scrapeSource(
           base,
           parsed,
           content,
@@ -871,9 +923,9 @@ export class CinemaosScraper extends BaseProvider {
           seasonId,
           episodeId,
         );
-        if (rows === null) continue;
+        if (scrape === null) continue;
         sawValidScrape = true;
-        for (const row of rows) labels.add(row.label);
+        for (const row of scrape.sources) labels.add(row.label);
       } catch (error) {
         if (error instanceof RateLimitError) throw error;
         hadFailure = true;
@@ -890,13 +942,46 @@ export class CinemaosScraper extends BaseProvider {
   }
 
   /**
-   * CinemaOS captions are present in the scrape payload; external subtitle
-   * tracks are not served yet.
+   * CinemaOS captions are served as sidecar SRT files in the scrape payload.
+   * Return those tracks through the shared subtitle proxy; they follow the
+   * same mirror retry and title-match guard as streams.
    */
   async getSubtitles(
-    _content: ContentDetail,
-    _config?: UserConfig,
+    content: ContentDetail,
+    config?: UserConfig,
   ): Promise<Subtitle[]> {
-    return [];
+    const extId = await this.resolveStreamTarget(content, config);
+    if (!extId) return [];
+    const parsed = parseCinemaosExternalId(extId);
+    if (!parsed) return [];
+    const scrapeType = parsed.type === "movie" ? "movie" : "tv";
+    const seasonId =
+      scrapeType === "tv" ? String(content.season ?? 1) : undefined;
+    const episodeId =
+      scrapeType === "tv" ? String(content.episode ?? 1) : undefined;
+    const captions = await this.trySources<MappedScrapeCaption[]>(
+      async (source) => {
+        const scrape = await this.scrapeSource(
+          this.getBaseUrl(config, source),
+          parsed,
+          content,
+          scrapeType,
+          seasonId,
+          episodeId,
+        );
+        if (!scrape || scrape.sources.length === 0) return null;
+        return scrape.captions.length > 0 ? scrape.captions : null;
+      },
+    );
+    if (!captions || captions.length === 0) return [];
+    for (const caption of captions) {
+      rememberSubtitleOrigin(parseOrigin(caption.url));
+    }
+    return captions.map((caption, index) => ({
+      id: `${this.name}-${index}`,
+      lang: caption.lang,
+      label: caption.label || caption.lang || this.name,
+      url: caption.url,
+    }));
   }
 }

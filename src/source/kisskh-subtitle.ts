@@ -1,11 +1,6 @@
-import { AxiosRequestConfig } from "axios";
 import { Buffer } from "buffer";
 import * as crypto from "crypto";
-import { axiosGet } from "../utils/axios.js";
-import { cache } from "../utils/cache.js";
-import { ENV } from "../utils/env.js";
 import { Logger } from "../utils/logger.js";
-import { getProxyUrl } from "../utils/proxy/proxy.js";
 
 const logger = new Logger("SUB");
 
@@ -111,57 +106,4 @@ export function srtToVtt(source: string): string {
     return normalized;
   }
   return `WEBVTT\n\n${normalized.replace(SRT_TIMESTAMP, "$1.$2")}`;
-}
-
-// Subtitle text is immutable per URL — a long TTL is safe
-const VTT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
-const vttInFlight = new Map<string, Promise<string | null>>();
-
-/**
- * Fetch a subtitle from its source URL and return it as WebVTT, decrypted
- * first when its cue lines are kisskh-encrypted ciphertext. Results are
- * cached and concurrent callers share one upstream fetch.
- */
-export async function getSubtitleVtt(
-  subtitleUrl: string,
-): Promise<string | null> {
-  const vttKey = `subtitle_vtt:${subtitleUrl}`;
-
-  const cached = cache.get(vttKey);
-  if (cached !== null) {
-    return cached;
-  }
-  const pending = vttInFlight.get(subtitleUrl);
-  if (pending) return pending;
-
-  const request = (async (): Promise<string | null> => {
-    try {
-      const config: AxiosRequestConfig = {
-        responseType: "text",
-        timeout: 20000,
-      };
-      let subtitleData = await axiosGet<string>(subtitleUrl, config);
-      if (!subtitleData) {
-        subtitleData = await axiosGet<string>(
-          getProxyUrl(subtitleUrl),
-          config,
-        );
-      }
-      if (!subtitleData) return null;
-      const text = decryptSubtitle(subtitleData);
-      logger.log(`Subtitle → VTT | ${subtitleUrl}`);
-      const vtt = srtToVtt(text);
-      cache.set(vttKey, vtt, VTT_CACHE_TTL_MS, vtt.length * 2);
-      return vtt;
-    } catch (error: any) {
-      logger.error(`Failed to prepare subtitle | ${error.message}`);
-      return null;
-    }
-  })().finally(() => {
-    vttInFlight.delete(subtitleUrl);
-  });
-
-  vttInFlight.set(subtitleUrl, request);
-  return request;
 }

@@ -13,6 +13,7 @@ export enum CountryCode {
   fa = "fa",
   fr = "fr",
   gu = "gu",
+  ha = "ha",
   he = "he",
   hi = "hi",
   hr = "hr",
@@ -39,6 +40,7 @@ export enum CountryCode {
   sk = "sk",
   sl = "sl",
   sr = "sr",
+  sw = "sw",
   ta = "ta",
   tl = "tl",
   te = "te",
@@ -68,6 +70,7 @@ const countryCodeMap: Record<
   fa: { language: "Persian", iso639: "fas" },
   fr: { language: "French", iso639: "fra" },
   gu: { language: "Gujarati", iso639: "guj" },
+  ha: { language: "Hausa", iso639: "hau" },
   he: { language: "Hebrew", iso639: "heb" },
   hi: { language: "Hindi", iso639: "hin" },
   hr: { language: "Croatian", iso639: "hrv" },
@@ -94,6 +97,7 @@ const countryCodeMap: Record<
   sk: { language: "Slovak", iso639: "slk" },
   sl: { language: "Slovenian", iso639: "slv" },
   sr: { language: "Serbian", iso639: "srp" },
+  sw: { language: "Swahili", iso639: "swa" },
   ta: { language: "Tamil", iso639: "tam" },
   tl: { language: "Tagalog", iso639: "tgl" },
   te: { language: "Telugu", iso639: "tel" },
@@ -117,4 +121,23 @@ const iso639ToLanguage = new Map(
 
 export const languageNameFromIso639 = (iso639: string) => {
   return iso639ToLanguage.get(iso639) || "";
+};
+
+const languageNameToIso639 = new Map(
+  Object.values(countryCodeMap)
+    .filter((entry) => entry.iso639)
+    .map((entry) => [entry.language.toLowerCase(), entry.iso639 as string]),
+);
+// Upstreams may use a language name that differs from the canonical label.
+languageNameToIso639.set("filipino", "tgl");
+
+/** Map an upstream language name (or short code) to its ISO 639-3 code. */
+export const iso639FromLanguageName = (name: string) => {
+  const normalized = name.trim().toLowerCase();
+  if (!normalized) return "";
+  return (
+    languageNameToIso639.get(normalized) ??
+    countryCodeMap[normalized as CountryCode]?.iso639 ??
+    (iso639ToLanguage.has(normalized) ? normalized : "")
+  );
 };

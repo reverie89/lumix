@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { rememberSubtitleOrigin } from "../../service/resource/subtitle-origin.js";
 
-vi.mock("../../source/kisskh-subtitle.js", () => ({
+vi.mock("../../service/resource/subtitle-vtt.js", () => ({
   getSubtitleVtt: vi.fn(async (url: string) =>
     url.includes("ok")
       ? "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nhello"
@@ -32,6 +33,13 @@ describe("/subtitle proxy", () => {
     expect((await request("https://evil.com/ok.srt", "2.2.2.2")).status).toBe(
       400,
     );
+  });
+
+  it("admits origins remembered from returned subtitle tracks", async () => {
+    const url = "https://sub-runtime.test/ok.en.srt";
+    expect((await request(url, "4.4.4.4")).status).toBe(400);
+    rememberSubtitleOrigin("https://sub-runtime.test");
+    expect((await request(url, "4.4.4.4")).status).toBe(200);
   });
 
   it("rate limits with plain text 429, never the resource placeholder JSON", async () => {

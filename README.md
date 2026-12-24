@@ -89,13 +89,13 @@ services:
       - SUBTITLES_PROXY_REQUEST_LIMIT=
 
       # Outbound proxy
-      ## Mediaflow-style proxy wrapper. Used for TMDB when PROXY_TMDB is on and for kisskh subtitles when PROXY_KISSKH_SUBTITLE is on | ""
+      ## Mediaflow-style proxy wrapper. Used for TMDB when PROXY_TMDB is on and for subtitle fallback requests (kisskh, CinemaOS) when PROXY_KISSKH_SUBTITLE is on | ""
       - PROXY_URL=
       ## Proxy wrapper port | 443
       - PROXY_PORT=
       ## Route TMDB requests through the proxy wrapper | false
       - PROXY_TMDB=
-      ## Route kisskh subtitle requests through the proxy wrapper | false
+      ## Route subtitle fallback requests through the proxy wrapper (kisskh, CinemaOS) | false
       - PROXY_KISSKH_SUBTITLE=
       ## Webshare rotating proxy for kisskh requests | ""
       - PROXY_WEBSHARE_URL=

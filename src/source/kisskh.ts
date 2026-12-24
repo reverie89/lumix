@@ -19,6 +19,8 @@ import { MirrorFailover } from "../service/mirror-failover.js";
 import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
 import SubtitleService from "../service/resource/subtitle-service.js";
+import { rememberSubtitleOrigin } from "../service/resource/subtitle-origin.js";
+import { getSubtitleVtt } from "../service/resource/subtitle-vtt.js";
 import { axiosGet } from "../utils/axios.js";
 import { cache, TTL_MS } from "../utils/cache.js";
 import {
@@ -31,7 +33,6 @@ import { findTitleMatch, matchTitle } from "../utils/fuse.js";
 import { CountryCode, iso639FromCountryCode } from "../utils/language.js";
 import { Logger } from "../utils/logger.js";
 import { getKisskhQuery } from "./kisskh-catalogs.js";
-import { getSubtitleVtt } from "./kisskh-subtitle.js";
 import { ContentDetail, titleAliases } from "./meta.js";
 import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
@@ -716,30 +717,4 @@ export class KisskhScraper extends BaseProvider {
     }
     return url;
   }
-}
-
-// Deployment sources may live on any host, and subtitle files resolve
-// against the source that served the list. The /subtitle proxy allowlist
-// admits the origins actually seen serving subtitle lists; entries expire
-// with the stream TTL so the registry cannot grow unbounded.
-const seenSubtitleOrigins = new Map<string, number>();
-
-export function rememberSubtitleOrigin(origin: string): void {
-  const now = Date.now();
-  for (const [seenOrigin, seenAt] of seenSubtitleOrigins) {
-    if (now - seenAt > TTL_MS.stream) {
-      seenSubtitleOrigins.delete(seenOrigin);
-    }
-  }
-  seenSubtitleOrigins.set(origin, now);
-}
-
-export function isSeenSubtitleOrigin(origin: string): boolean {
-  const seenAt = seenSubtitleOrigins.get(origin);
-  if (!seenAt) return false;
-  if (Date.now() - seenAt > TTL_MS.stream) {
-    seenSubtitleOrigins.delete(origin);
-    return false;
-  }
-  return true;
 }
