@@ -5,6 +5,35 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- CinemaOS provider — catalog, meta, stream and subtitle endpoints; Service and Network catalogs map to TMDB watch providers and networks, stream filters use observed language and quality labels, catalog and search rows require fresh per-title availability, and sidecar captions use the shared VTT proxy
+- MacCMS stream-only provider — searches deployment-configured libraries for IMDb/TMDB titles, resolves direct playlists and share-page streams, and serves labelled language/content variants without adding catalogs
+- MacCMS playlist ad filtering — proxied HLS playlists drop repeated segment blocks, rewrite master playlists, and resolve relative URIs against the CDN; the MacCMS provider block has an `ad_block` toggle (default on) and the proxy has its own `HLS_PROXY_REQUEST_LIMIT` budget
+- per-title availability tracking — background probes record which CinemaOS sources serve each title, hide unavailable or unknown rows, and discover stream language and quality choices for the config page
+- provider sources in a server-private YAML file mounted at `/app/sources.yaml` (see `sources.example.yaml`) — mirror providers and MacCMS libraries are configured there; source addresses and labels stay off the config page, manifest and public stream rows, and a missing or invalid file boots degraded with a sanitized warning on the config page
+- labelled multilingual streams — matched MacCMS language variants and detail-row groups become separate stream rows
+
+### Changed
+
+- provider source env vars (`KISSKH_MIRRORS`, `OLE_HOSTS`, `KUBB_HOSTS`) are replaced by `/app/sources.yaml`; legacy config links ignore stored `mirrors`
+- the default config adds CinemaOS catalogs and MacCMS streams; the config page lists both providers and shows only server-supplied sources
+- provider metadata and stream lookups try the display title, then the original title; older saved rows gain the original title from TMDB when available
+- boot warming fetches providers concurrently while each provider's own pages stay sequential and paced; background availability probes run one at a time with a pause between them
+- catalog responses advertise no positive client cache age so Stremio revalidates boards on each load; lumix still serves catalog metadata from its server cache and applies filters locally
+- subtitle fallback covers CinemaOS captions alongside kisskh through one shared VTT conversion path
+- subtitle rate limits fold duplicate config links and repeated requests per item or proxied track URL, cached subtitle lists and VTT files skip the budget, and defaults rise to 60 subtitle-list and 120 VTT-proxy requests
+- Hono upgraded to 5 (ESM-only major release; routes, middleware and static serving verified unchanged)
+- dependency version ranges updated to match the installed versions
+- docs reorganised into per-area agent guides under `docs/agents/`, with added link, heading and size checks
+
+### Fixed
+
+- provider-scoped meta ids resolve through their owning provider even when omitted from catalogs; ordinary meta lookups fall through enabled providers when one has no match
+- stream cache rows persist and replay the requested season instead of always using season 1
+
 ## [0.5.1] - 2026-12-21
 
 ### Changed
@@ -106,7 +135,8 @@ Initial release of **lumix** — a Stremio addon that streams dramas, series and
 - optional outbound proxies — Webshare rotating proxy for kisskh, Mediaflow-style wrapper for TMDB and subtitles
 - Docker deployment — Dockerfile, docker-compose.yaml and a CI workflow publishing the image to ghcr.io; the server always listens on port 55913
 
-[unreleased]: https://github.com/reverie89/lumix/compare/v0.5.1...HEAD
+[unreleased]: https://github.com/reverie89/lumix/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/reverie89/lumix/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/reverie89/lumix/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/reverie89/lumix/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/reverie89/lumix/compare/v0.3.0...v0.4.0
