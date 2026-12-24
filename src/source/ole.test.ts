@@ -229,6 +229,53 @@ describe("getMeta", () => {
   });
 });
 
+describe("getMeta title resolution", () => {
+  it("resolves an imdb content id through title search when oleId is absent", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("/v1/pub/index/search/")) return Promise.resolve(searchFixture);
+      if (url.includes("/v1/pub/vod/detail/10/true")) return Promise.resolve(detailFixture);
+      return Promise.resolve(null);
+    });
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000003",
+        title: "某剧集",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    expect(meta?.id).toBe("ole:85005");
+    expect(meta?.videos?.map((video) => video.episode)).toEqual([1, 2]);
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/v1/pub/index/search/"))).toBe(true);
+    expect(urls.some((url) => url.includes("/v1/pub/vod/detail/10/true"))).toBe(true);
+  });
+
+  it("returns null without fetching detail when the title has no match", async () => {
+    axiosGet.mockResolvedValue({
+      code: 0,
+      msg: "ok",
+      data: { total: 0, data: [] },
+    });
+    const meta = scraper.getMeta(
+      {
+        id: "tt99000004",
+        title: "Missing Show",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    await expect(meta).rejects.toThrow();
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/v1/pub/vod/detail/"))).toBe(false);
+  });
+});
+
 describe("getStreams", () => {
   it("returns the requested episode's stream url", async () => {
     axiosGet.mockResolvedValue(detailFixture);

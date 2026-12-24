@@ -467,6 +467,54 @@ describe("getMeta", () => {
   });
 });
 
+describe("getMeta title resolution", () => {
+  it("resolves an imdb content id through title search when kubbId is absent", async () => {
+    routeAxios([
+      ["www.kubb.test", pageHtml],
+      ["briefsearch", searchFixture],
+      ["/v3/video/detail", detailFixture],
+      ["languagesplaylist", playlistFixture],
+    ]);
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000005",
+        title: "某剧集",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    expect(meta?.id).toBe("kubb:thAxXxmZ8A7");
+    expect(meta?.videos?.map((video) => video.id)).toEqual([
+      "kubb:thAxXxmZ8A7:1:1",
+      "kubb:thAxXxmZ8A7:1:2",
+    ]);
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("briefsearch"))).toBe(true);
+    expect(urls.some((url) => url.includes("/v3/video/detail"))).toBe(true);
+  });
+
+  it("returns null without fetching detail when the title has no match", async () => {
+    routeAxios([
+      ["briefsearch", { data: { code: 0, msg: "", info: [] } }],
+    ]);
+    const meta = scraper.getMeta(
+      {
+        id: "tt99000006",
+        title: "Missing Show",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    await expect(meta).rejects.toThrow();
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/v3/video/detail"))).toBe(false);
+  });
+});
+
 describe("getStreams", () => {
   it("resolves the episode key and returns the hls path", async () => {
     routeAxios([

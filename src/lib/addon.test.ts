@@ -1,5 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { withProxyUrls } from "./addon.js";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildMetaHandler,
+  providers,
+  withProxyUrls,
+} from "./addon.js";
+import { defaultConfig } from "./manifest.js";
+import { initMigrations } from "../db/drizzle.js";
+import { tmdb } from "../source/tmdb.js";
+import { cache } from "../utils/cache.js";
+
+vi.mock("../source/tmdb.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../source/tmdb.js")>();
+  return { ...actual, isTmdbEnabled: () => true };
+});
+
+beforeAll(async () => {
+  await initMigrations();
+});
+
+beforeEach(() => {
+  cache.clearAll();
+});
 
 describe("withProxyUrls", () => {
   it("renders the /subtitle/ proxy url against the requesting origin", () => {
@@ -34,5 +55,106 @@ describe("withProxyUrls", () => {
     };
     withProxyUrls("https://addon.example.com", cached);
     expect(cached.subtitles[0]?.url).toBe("https://cdn.kisskh.test/sub.en.srt");
+  });
+});
+
+describe("buildMetaHandler provider fallthrough", () => {
+  it("falls through null and failing providers, keeps the requested id", async () => {
+    const content = {
+      id: "tt91000001",
+      imdbId: "tt91000001",
+      tmdbId: 91000001,
+      title: "Fallback Show",
+      originalTitle: "Fallback Show",
+      year: 2026,
+      type: "series" as const,
+    };
+    const findSpy = vi
+      .spyOn(tmdb, "findDetailImdb")
+      .mockResolvedValue(content);
+    const kisskh = providers.find((provider) => provider.name === "kisskh")!;
+    const ole = providers.find((provider) => provider.name === "ole")!;
+    const kubb = providers.find((provider) => provider.name === "kubb")!;
+    const kisskhMeta = vi.spyOn(kisskh, "getMeta").mockResolvedValue(null);
+    const oleMeta = vi
+      .spyOn(ole, "getMeta")
+      .mockRejectedValue(new Error("upstream down"));
+    const kubbMeta = vi.spyOn(kubb, "getMeta").mockResolvedValue({
+      id: "kubb:KUBBKEY1",
+      type: "series",
+      name: "Fallback Show",
+      videos: [
+        {
+          id: "kubb:KUBBKEY1:1:1",
+          title: "Fallback Show",
+          type: "series",
+          released: "",
+          season: 1,
+          episode: 1,
+        },
+      ],
+    } as any);
+
+    const result = await buildMetaHandler(
+      { id: "tt91000001", type: "series" } as any,
+      { ...defaultConfig },
+    );
+    expect(result.meta.id).toBe("tt91000001");
+    expect(result.meta.name).toBe("Fallback Show");
+    expect(result.meta.videos?.[0]?.id).toBe("kubb:KUBBKEY1:1:1");
+    expect(kisskhMeta).toHaveBeenCalledTimes(1);
+    expect(oleMeta).toHaveBeenCalledTimes(1);
+    expect(kubbMeta).toHaveBeenCalledTimes(1);
+
+    // Successful metadata is cached; a repeat request calls no provider again.
+    const again = await buildMetaHandler(
+      { id: "tt91000001", type: "series" } as any,
+      { ...defaultConfig },
+    );
+    expect(again.meta.id).toBe("tt91000001");
+    expect(kubbMeta).toHaveBeenCalledTimes(1);
+    expect(findSpy).toHaveBeenCalledTimes(1);
+
+    kisskhMeta.mockRestore();
+    oleMeta.mockRestore();
+    kubbMeta.mockRestore();
+    findSpy.mockRestore();
+  });
+
+  it("returns the error meta and briefly caches total misses", async () => {
+    const content = {
+      id: "tt91000002",
+      imdbId: "tt91000002",
+      tmdbId: 91000002,
+      title: "Nowhere Show",
+      originalTitle: "Nowhere Show",
+      year: 2026,
+      type: "series" as const,
+    };
+    const findSpy = vi
+      .spyOn(tmdb, "findDetailImdb")
+      .mockResolvedValue(content);
+    const spies = ["kisskh", "ole", "kubb"].map((name) => {
+      const provider = providers.find((candidate) => candidate.name === name)!;
+      return vi.spyOn(provider, "getMeta").mockResolvedValue(null);
+    });
+
+    const result = await buildMetaHandler(
+      { id: "tt91000002", type: "series" } as any,
+      { ...defaultConfig },
+    );
+    expect(result.meta.name).toBe(
+      "Error getting meta. Please try again later.",
+    );
+    expect(spies.every((spy) => spy.mock.calls.length === 1)).toBe(true);
+
+    await buildMetaHandler(
+      { id: "tt91000002", type: "series" } as any,
+      { ...defaultConfig },
+    );
+    expect(spies.every((spy) => spy.mock.calls.length === 1)).toBe(true);
+
+    spies.forEach((spy) => spy.mockRestore());
+    findSpy.mockRestore();
   });
 });

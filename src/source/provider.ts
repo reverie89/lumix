@@ -122,8 +122,24 @@ export abstract class BaseProvider {
    */
   protected abstract resolveStreamTarget(
     content: ContentDetail,
-    config: UserConfig,
+    config?: UserConfig,
   ): Promise<number | string | null>;
+
+  /**
+   * The provider's own content id for detail/meta lookups: the id the
+   * content already carries when present, else the provider's title match.
+   * Null means the provider does not have the title — callers return no
+   * detail instead of querying upstream with a foreign imdb/tmdb id.
+   */
+  protected async resolveDetailId(
+    content: ContentDetail,
+    config?: UserConfig,
+  ): Promise<string | null> {
+    const existing = content[this.providerIdField];
+    if (existing) return existing.toString();
+    const target = await this.resolveStreamTarget(content, config);
+    return target === null ? null : target.toString();
+  }
 
   protected abstract generateStreams(
     extId: number | string,

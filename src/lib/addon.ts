@@ -299,22 +299,41 @@ export async function buildMetaHandler(
 
     // Dispatch through the config+prefix filter (not an id-prefix map lookup)
     // so every advertised prefix — kisskh:, tt:, tmdb: — resolves to the
-    // provider that supports it
-    const [provider] = filterProvider(providers, args.id, config, "meta");
-    if (!provider) {
+    // provider that supports it. A provider without the title (or a failing
+    // upstream) falls through to the next enabled provider in order.
+    const metaProviders = filterProvider(providers, args.id, config, "meta");
+    // Explicit provider-scoped ids keep resolving their metadata even when
+    // a newer config no longer lists that catalog provider. Catalogs and
+    // streams remain config-gated.
+    const owner = owningProviderForId(args.id);
+    if (owner) {
+      const ownerProvider = providers.find((provider) => provider.name === owner);
+      if (ownerProvider && !metaProviders.includes(ownerProvider)) {
+        metaProviders.push(ownerProvider);
+      }
+    }
+    if (metaProviders.length === 0) {
       logger.error(`No meta provider found for ${args.id}`);
       return defaultMeta;
     }
-    const meta = defaultMeta;
-    const detail = await provider.getMeta(content, args.type, config);
-    if (detail) {
-      meta.meta = detail;
-      meta.cacheMaxAge = 1 * 60 * 60;
-      cache.set(metaKey, meta, 4 * 60 * 60 * 1000);
-    } else {
-      cache.set(metaKey, meta, NEGATIVE_TTL_MS);
+    for (const provider of metaProviders) {
+      try {
+        const detail = await provider.getMeta(content, args.type, config);
+        if (!detail) continue;
+        // The returned meta answers the requested id; video ids keep the
+        // provider's own prefix so stream lookups resolve against it.
+        const meta: { meta: MetaDetail } & Cache = {
+          meta: { ...detail, id: args.id },
+          cacheMaxAge: 1 * 60 * 60,
+        };
+        cache.set(metaKey, meta, 4 * 60 * 60 * 1000);
+        return meta;
+      } catch (error) {
+        logger.error(`Meta provider ${provider.name} failed: ${error}`);
+      }
     }
-    return meta;
+    cache.set(metaKey, defaultMeta, NEGATIVE_TTL_MS);
+    return defaultMeta;
   } catch (error) {
     logger.error(`Meta handler error: ${error}`);
     return defaultMeta;
@@ -433,6 +452,13 @@ export async function buildSubtitleHandler(
     logger.error(`Subtitles handler error: ${error}`);
     return { subtitles: [] };
   }
+}
+
+function owningProviderForId(id: string): Provider | null {
+  const prefix = id.split(":")[0];
+  return Object.values(Provider).includes(prefix as Provider)
+    ? (prefix as Provider)
+    : null;
 }
 
 function filterProvider(

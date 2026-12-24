@@ -254,7 +254,9 @@ export class KisskhScraper extends BaseProvider {
     type: ContentType,
     config?: UserConfig,
   ): Promise<MetaDetail | null> {
-    const detail = await this.getDetail(content.id, config);
+    const kisskhId = await this.resolveDetailId(content, config);
+    if (!kisskhId) return null;
+    const detail = await this.getDetail(kisskhId, config);
     const episodes = Array.isArray(detail.episodes) ? detail.episodes : [];
     // Upstream releaseDate may be missing or invalid: an invalid Date
     // throws RangeError on toISOString
@@ -331,7 +333,7 @@ export class KisskhScraper extends BaseProvider {
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
-    config: UserConfig,
+    config?: UserConfig,
   ): Promise<number | null> {
     const { title, type, year, season, kisskhId } = content;
     if (kisskhId) return parseInt(kisskhId);

@@ -241,7 +241,9 @@ export class OleScraper extends BaseProvider {
     type: ContentType,
     config?: UserConfig,
   ): Promise<MetaDetail | null> {
-    const detail = await this.getDetail(content.id, config);
+    const oleId = await this.resolveDetailId(content, config);
+    if (!oleId) return null;
+    const detail = await this.getDetail(oleId, config);
     const poster = this.imageUrl(detail.picThumb || detail.pic);
     let year = safeYear(detail.year);
     let date = new Date().toISOString();
@@ -303,7 +305,7 @@ export class OleScraper extends BaseProvider {
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
-    config: UserConfig,
+    config?: UserConfig,
   ): Promise<number | null> {
     const { title, originalTitle, type, year, oleId } = content;
     const extId = parseInt(oleId ?? "0");

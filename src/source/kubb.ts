@@ -378,7 +378,8 @@ export class KubbScraper extends BaseProvider {
     type: ContentType,
     config?: UserConfig,
   ): Promise<MetaDetail | null> {
-    const key = content.kubbId ?? content.id;
+    const key = await this.resolveDetailId(content, config);
+    if (!key) return null;
     const detail = await this.getDetail(key, config);
     const poster = this.imageUrl(detail.imgPath, config);
     let year = safeYear(detail.post_Year);
@@ -441,7 +442,7 @@ export class KubbScraper extends BaseProvider {
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
-    config: UserConfig,
+    config?: UserConfig,
   ): Promise<string | null> {
     const { title, originalTitle, type, year, kubbId } = content;
     if (kubbId) return kubbId;

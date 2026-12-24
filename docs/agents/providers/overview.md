@@ -115,7 +115,9 @@ plus the stream hooks, with `getMeta`/`getSubtitles` taking the optional
 through `BaseProvider.resolveDetailId` (the content's provider id when
 present, otherwise a title search) and returns `null` when the provider has
 no match; handler fallthrough and returned-meta ids live in
-[../../architecture.md](../../architecture.md). `Provider`/`Prefix`/`UserConfig` live in
+[../../architecture.md](../../architecture.md). Explicit provider-scoped meta
+ids fall back to their owning provider even when the current config omits it
+from catalogs; catalogs and streams remain config-gated. `Provider`/`Prefix`/`UserConfig` live in
 `src/utils/config.ts` (leaf vocabulary — no upward imports).
 
 ### Adding a provider

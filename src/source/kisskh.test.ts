@@ -304,6 +304,64 @@ const tokenRoutes: [string, unknown][] = [
   ["common.js", `function _0x54b991() { return "test-token"; }`],
 ];
 
+describe("getMeta", () => {
+  it("resolves an imdb content id through title search before loading detail", async () => {
+    routeAxios([
+      [
+        "/api/DramaList/Search",
+        [
+          {
+            id: 14166,
+            title: "River of No Return (2026)",
+            episodesCount: 3,
+            thumbnail: "https://img/a.jpg",
+            label: "",
+          },
+        ],
+      ],
+      ["/api/DramaList/Drama/14166", seriesDetail],
+    ]);
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000001",
+        title: "River of No Return (2026)",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    expect(meta?.id).toBe("kisskh:14166");
+    expect(meta?.videos?.map((video) => video.id)).toEqual([
+      "kisskh:14166:1:1",
+      "kisskh:14166:1:2",
+      "kisskh:14166:1:3",
+    ]);
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/api/DramaList/Search"))).toBe(true);
+    expect(
+      urls.some((url) => url.includes("/api/DramaList/Drama/14166")),
+    ).toBe(true);
+  });
+
+  it("returns null without fetching detail when the title has no match", async () => {
+    routeAxios([["/api/DramaList/Search", []]]);
+    const meta = scraper.getMeta(
+      {
+        id: "tt99000002",
+        title: "Missing Show",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      { providers: {} } as any,
+    );
+    await expect(meta).rejects.toThrow();
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/api/DramaList/Drama"))).toBe(false);
+  });
+});
+
 describe("getStreams", () => {
   it("returns the episode stream for a Type 1 answer", async () => {
     routeAxios([

@@ -63,7 +63,10 @@ Agent rules live in the root [AGENTS.md](../AGENTS.md).
 IMDb/TMDB meta requests resolve their content through TMDB/DB first, then
 `buildMetaHandler` tries every enabled provider matching the id prefix in
 order. A provider without the title returns `null`; a failing provider is
-skipped so it cannot hide the others. Each provider resolves its own detail
+skipped so it cannot hide the others. Explicit provider-scoped ids
+(`kisskh:…`, `ole:…`, `kubb:…`) also fall back to their owning provider for
+metadata when the current config omits that provider from its catalog list;
+catalogs and streams remain config-gated. Each provider resolves its own detail
 id with `BaseProvider.resolveDetailId` — the content's provider id when
 present, otherwise its title search — so an IMDb/TMDB id never reaches a
 provider detail endpoint. The returned meta keeps the requested id while
