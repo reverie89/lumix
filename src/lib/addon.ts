@@ -481,6 +481,34 @@ export async function buildStreamHandler(
   }
 }
 
+// One authority for the subtitle-list response-cache key: buildSubtitleHandler
+// writes through it and subtitleCacheHit (the rate-limit bypass) reads
+// through it, so the two can never drift
+const subtitleCacheKey = (
+  type: string,
+  id: string,
+  config: UserConfig = defaultConfig,
+): string => `subtitles:${type}:${id}:${JSON.stringify(config.stream)}`;
+
+/**
+ * True when a subtitle-list request would be answered from the response
+ * cache — the signal the subtitle limiter uses to serve cached lists without
+ * counting them. The path shape matches the addon SDK's router: an optional
+ * leading config segment, then `subtitles/<type>/<id>.json`.
+ */
+export function subtitleCacheHit(
+  path: string,
+  config: UserConfig = defaultConfig,
+): boolean {
+  const segments = path.split("/").filter(Boolean);
+  const resource = segments.indexOf("subtitles");
+  if (resource < 0) return false;
+  const [, type, rawId] = segments.slice(resource);
+  if (!type || !rawId) return false;
+  const id = rawId.replace(/\.json$/, "");
+  return cache.get(subtitleCacheKey(type, id, config)) != null;
+}
+
 // Cached lists keep raw upstream urls so one entry can serve every origin
 // the addon is reached through; the /subtitle/ proxy url is rendered
 // against the requesting client's origin at response time.
@@ -533,7 +561,7 @@ export async function buildSubtitleHandler(
   logger.log(`Subtitles | ${args.id}`);
   try {
     const { id, type } = args;
-    const subtitleKey = `subtitles:${type}:${id}:${JSON.stringify(config.stream)}`;
+    const subtitleKey = subtitleCacheKey(type, id, config);
     const cacheAllSubtitles = cache.get(subtitleKey);
     if (cacheAllSubtitles) return withProxyUrls(origin, cacheAllSubtitles);
     const content = await getContent(args, config);

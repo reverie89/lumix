@@ -12,6 +12,15 @@ const VTT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const vttInFlight = new Map<string, Promise<string | null>>();
 
+// One authority for the cached-VTT key, shared by the fetch and by the
+// rate-limit cache-hit check.
+export const subtitleVttCacheKey = (subtitleUrl: string): string =>
+  `subtitle_vtt:${subtitleUrl}`;
+
+export function subtitleVttCacheHit(subtitleUrl: string): boolean {
+  return cache.get(subtitleVttCacheKey(subtitleUrl)) !== null;
+}
+
 /**
  * Fetch a subtitle from its source URL and return it as WebVTT, decrypting
  * kisskh-encrypted lines when present. Results are cached and concurrent
@@ -20,7 +29,7 @@ const vttInFlight = new Map<string, Promise<string | null>>();
 export async function getSubtitleVtt(
   subtitleUrl: string,
 ): Promise<string | null> {
-  const vttKey = `subtitle_vtt:${subtitleUrl}`;
+  const vttKey = subtitleVttCacheKey(subtitleUrl);
 
   const cached = cache.get(vttKey);
   if (cached !== null) {

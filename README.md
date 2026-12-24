@@ -82,10 +82,10 @@ services:
       - STREAM_REQUEST_LIMIT=
       ## HLS playlist proxy distinct playlist URLs in the stream window | 120
       - HLS_PROXY_REQUEST_LIMIT=
-      ## Subtitles window minutes / request limit | 10 / 30
+      ## Subtitles window minutes / request limit (repeats of the same item share one slot) | 10 / 60
       - SUBTITLES_WINDOW_MINUTES=
       - SUBTITLES_REQUEST_LIMIT=
-      ## Subtitle VTT proxy request limit in the subtitles window (every track fetch counts) | 60
+      ## Subtitle VTT proxy distinct track URLs in the subtitles window | 120
       - SUBTITLES_PROXY_REQUEST_LIMIT=
 
       # Outbound proxy

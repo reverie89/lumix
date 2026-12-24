@@ -16,6 +16,7 @@ import {
   buildStreamHandler,
   buildSubtitleHandler,
   catalogCacheHit,
+  subtitleCacheHit,
 } from "../../lib/addon.js";
 import {
   buildManifest,
@@ -28,7 +29,10 @@ import {
   UserConfig,
   providerIdPrefix,
 } from "../../utils/config.js";
-import { getSubtitleVtt } from "../../service/resource/subtitle-vtt.js";
+import {
+  getSubtitleVtt,
+  subtitleVttCacheHit,
+} from "../../service/resource/subtitle-vtt.js";
 import {
   expandKisskhCatalogs,
   getKisskhQuery,
@@ -116,6 +120,29 @@ function remainingSeconds(resetTime?: number): string {
   return String(Math.max(1, Math.ceil((resetTime - Date.now()) / 1000)));
 }
 
+function buildResourceLimitResponse(
+  c: Context,
+  resource: ShortManifestResource,
+  resetTime?: number,
+): Response {
+  const { ip } = extractHeaderInfo(c);
+  const remaining = remainingSeconds(resetTime);
+  const description = getDescription(parseInt(remaining));
+  logger.warn(
+    `Rate limit | Resource: ${resource}, IP: ${ip}, Wait: ${remaining}s`,
+  );
+  const limitResponse = getResourceLimitResponse(
+    resource,
+    description,
+    getRequestOrigin(c),
+  );
+  const response = c.json({ ...limitResponse, retryAfter: remaining }, 200);
+  // Limit responses are transient — clients must re-fetch after the
+  // window instead of caching the placeholder payload
+  response.headers.set("Cache-Control", "no-cache");
+  return response;
+}
+
 const getLimiter = (
   resource: ShortManifestResource,
   windowMs: number = 30 * 60 * 1000,
@@ -130,25 +157,11 @@ const getLimiter = (
         return limiterKey(resource, ip, c.req.path);
       },
       handler: (c) => {
-        const { ip } = extractHeaderInfo(c);
-        const remaining = c.res.headers.get("RateLimit-Reset") ?? "5";
-        const description = getDescription(parseInt(remaining));
-        logger.warn(
-          `Rate limit | Resource: ${resource}, IP: ${ip}, Wait: ${remaining}s`,
-        );
-        const limitResponse = getResourceLimitResponse(
+        return buildResourceLimitResponse(
+          c,
           resource,
-          description,
-          getRequestOrigin(c),
+          rateLimitInfo(c)?.resetTime?.getTime(),
         );
-        const response = c.json(
-          { ...limitResponse, retryAfter: remaining },
-          200,
-        );
-        // Limit responses are transient — clients must re-fetch after the
-        // window instead of caching the placeholder payload
-        response.headers.set("Cache-Control", "no-cache");
-        return response;
       },
     });
   };
@@ -232,13 +245,13 @@ const subtitlesLimiter = getLimiter(
   ENV.SUBTITLES_REQUEST_LIMIT,
 );
 
-// Cached catalog pages are free: a request the handler will answer from
-// memory skips the budget, and so does the boot's own warm traffic
-// ("x-lumix-warm", the same marker visitLog drops) — otherwise a restart
-// inside the window would burn the loopback budget mid-warm-up
-function configFromCatalogPath(path: string): UserConfig {
+// One decoder for the optional config segment in cache-aware routes
+// (catalog and subtitles). Bare resource paths use the default config.
+function configFromResourcePath(path: string): UserConfig {
   const segments = path.split("/").filter(Boolean);
-  const resource = segments.indexOf("catalog");
+  const resource = segments.findIndex(
+    (segment) => segment === "catalog" || segment === "subtitles",
+  );
   if (resource <= 0) return defaultConfig;
   try {
     return decodeConfig(segments[resource - 1] ?? "");
@@ -247,15 +260,117 @@ function configFromCatalogPath(path: string): UserConfig {
   }
 }
 
+// Logical resource path without the optional config prefix, shared across
+// every installed config link the client asks for the same media item.
+function logicalResourcePath(
+  pathname: string,
+  resource: "subtitles" | "subtitle" | "hls",
+): string | null {
+  const segments = pathname.split("/").filter(Boolean);
+  const index = segments.indexOf(resource);
+  if (index < 0) return null;
+  return `/${segments.slice(index).join("/")}`;
+}
+
+interface RateLimitDecision {
+  allowed: boolean;
+  resetTime: number;
+}
+
+interface FoldEntry {
+  until: number;
+  decision: Promise<RateLimitDecision>;
+}
+
+/**
+ * A limiter wrapper that counts one request per (IP, logical path) for the
+ * whole limiter window. Different config segments for the same media item
+ * collapse to one slot, and repeats stay free even if the response cache
+ * changed; every request still reaches the handler. Concurrent duplicates
+ * share the first request's allow/block decision so a batch can never slip
+ * past an exhausted budget.
+ */
+function foldLimiter(
+  limiter: MiddlewareHandler,
+  windowMs: number,
+  logicalPath: (pathname: string) => string | null,
+  buildBlocked: (c: Context, resetTime: number) => Response,
+): MiddlewareHandler {
+  const entries = new Map<string, FoldEntry>();
+  return async (c, next) => {
+    const pathname = new URL(c.req.raw.url).pathname;
+    const logical = logicalPath(pathname);
+    if (!logical) return limiter(c, next);
+    const key = `${extractHeaderInfo(c).ip}:${logical}`;
+    const now = Date.now();
+    for (const [storedKey, entry] of entries) {
+      if (entry.until <= now) entries.delete(storedKey);
+    }
+    const existing = entries.get(key);
+    if (existing) {
+      const decision = await existing.decision;
+      if (!decision.allowed) return buildBlocked(c, decision.resetTime);
+      return next();
+    }
+    let resolveDecision!: (decision: RateLimitDecision) => void;
+    const decision = new Promise<RateLimitDecision>((resolve) => {
+      resolveDecision = resolve;
+    });
+    const entry: FoldEntry = { until: now + windowMs, decision };
+    entries.set(key, entry);
+    let allowed = false;
+    try {
+      const result = await limiter(c, async () => {
+        const resetTime =
+          rateLimitInfo(c)?.resetTime?.getTime() ?? now + windowMs;
+        allowed = true;
+        entry.until = resetTime;
+        resolveDecision({ allowed: true, resetTime });
+        await next();
+      });
+      if (allowed) return result;
+      const resetTime =
+        rateLimitInfo(c)?.resetTime?.getTime() ?? now + windowMs;
+      entry.until = resetTime;
+      resolveDecision({ allowed: false, resetTime });
+      return result ?? buildBlocked(c, resetTime);
+    } catch (error) {
+      entries.delete(key);
+      resolveDecision({ allowed: false, resetTime: now + windowMs });
+      throw error;
+    }
+  };
+}
+
+// Cached catalog pages are free: a request the handler will answer from
+// memory skips the budget, and so does the boot's own warm traffic
+// ("x-lumix-warm", the same marker visitLog drops) — otherwise a restart
+// inside the window would burn the loopback budget mid-warm-up
 const catalogLimiterWithBypass: MiddlewareHandler = async (c, next) => {
   const path = new URL(c.req.raw.url).pathname;
   if (
     c.req.header("x-lumix-warm") ||
-    catalogCacheHit(path, configFromCatalogPath(path))
+    catalogCacheHit(path, configFromResourcePath(path))
   ) {
     return next();
   }
   return catalogLimiter(c, next);
+};
+
+// Subtitle lists fold duplicate config links and free cached responses, and
+// still count one slot per distinct requested item per IP per window.
+const foldedSubtitlesLimiter = foldLimiter(
+  subtitlesLimiter,
+  ENV.SUBTITLES_WINDOW_MINUTES * 60 * 1000,
+  (pathname) => logicalResourcePath(pathname, "subtitles"),
+  (c, resetTime) => buildResourceLimitResponse(c, "subtitles", resetTime),
+);
+const subtitlesLimiterWithBypass: MiddlewareHandler = async (c, next) => {
+  const path = new URL(c.req.raw.url).pathname;
+  if (subtitleCacheHit(path, configFromResourcePath(path))) {
+    return next();
+  }
+  return foldedSubtitlesLimiter(c, next);
 };
 
 // Handle config routes
@@ -329,7 +444,7 @@ const stremioRouteConfigs: RouteConfig[] = [
   { route: "/catalog/*", limiter: catalogLimiterWithBypass },
   { route: "/meta/*", limiter: metaLimiter },
   { route: "/stream/*", limiter: streamLimiter },
-  { route: "/subtitles/*", limiter: subtitlesLimiter },
+  { route: "/subtitles/*", limiter: subtitlesLimiterWithBypass },
 ];
 registerAddonRoutes(stremioRouteConfigs, (origin) => ({
   config: defaultConfig,
@@ -547,7 +662,7 @@ const configStremioRoutes: RouteConfig[] = [
   { route: "/:configBase64/catalog/*", limiter: catalogLimiterWithBypass },
   { route: "/:configBase64/meta/*", limiter: metaLimiter },
   { route: "/:configBase64/stream/*", limiter: streamLimiter },
-  { route: "/:configBase64/subtitles/*", limiter: subtitlesLimiter },
+  { route: "/:configBase64/subtitles/*", limiter: subtitlesLimiterWithBypass },
 ];
 registerAddonRoutes(configStremioRoutes, (origin, c) => {
   const config = decodeConfig(c.req.param("configBase64") as string);
@@ -563,6 +678,14 @@ registerAddonRoutes(configStremioRoutes, (origin, c) => {
 // The VTT proxy serves a file, not a Stremio resource payload — a limited
 // response must stay plain text (players would try to parse the resource
 // placeholder JSON as VTT and fail every track).
+function subtitleUrlFromPath(pathname: string): string | null {
+  const segments = pathname.split("/").filter(Boolean);
+  const index = segments.indexOf("subtitle");
+  if (index < 0) return null;
+  const raw = segments.slice(index + 1).join("/");
+  return raw ? decodeProxyTarget(raw) : null;
+}
+
 function buildTextProxyLimitResponse(
   c: Context,
   resetTime: number | undefined,
@@ -598,7 +721,20 @@ const subtitleProxyLimiter = rateLimiter({
     );
   },
 });
-stremio.use("/subtitle/:url{.*}", subtitleProxyLimiter);
+const foldedSubtitleProxyLimiter = foldLimiter(
+  subtitleProxyLimiter,
+  ENV.SUBTITLES_WINDOW_MINUTES * 60 * 1000,
+  (pathname) => logicalResourcePath(pathname, "subtitle"),
+  (c, resetTime) =>
+    buildTextProxyLimitResponse(c, resetTime, "subtitles-proxy"),
+);
+const subtitleProxyBudget: MiddlewareHandler = async (c, next) => {
+  const path = new URL(c.req.raw.url).pathname;
+  const subtitleUrl = subtitleUrlFromPath(path);
+  if (subtitleUrl && subtitleVttCacheHit(subtitleUrl)) return next();
+  return foldedSubtitleProxyLimiter(c, next);
+};
+stremio.use("/subtitle/:url{.*}", subtitleProxyBudget);
 stremio.get("/subtitle/:url{.*}", async (c) => {
   const rawParam = c.req.param("url");
   const candidate = decodeProxyTarget(rawParam);
@@ -651,7 +787,16 @@ const hlsProxyLimiter = rateLimiter({
     );
   },
 });
-stremio.use("/hls/:url{.*}", hlsProxyLimiter);
+const foldedHlsProxyLimiter = foldLimiter(
+  hlsProxyLimiter,
+  ENV.STREAM_WINDOW_MINUTES * 60 * 1000,
+  (pathname) => logicalResourcePath(pathname, "hls"),
+  (c, resetTime) => buildTextProxyLimitResponse(c, resetTime, "hls-proxy"),
+);
+const hlsProxyBudget: MiddlewareHandler = async (c, next) => {
+  return foldedHlsProxyLimiter(c, next);
+};
+stremio.use("/hls/:url{.*}", hlsProxyBudget);
 stremio.get("/hls/:url{.*}", async (c) => {
   const rawParam = c.req.param("url");
   const candidate = decodeProxyTarget(rawParam ?? "");

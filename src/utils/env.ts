@@ -49,10 +49,14 @@ const envSchema = z.object({
   // repeats of one already-proxied playlist URL are free
   HLS_PROXY_REQUEST_LIMIT: z.coerce.number().min(1).default(120),
   SUBTITLES_WINDOW_MINUTES: z.coerce.number().min(1).default(10),
-  SUBTITLES_REQUEST_LIMIT: z.coerce.number().min(1).default(30),
-  // VTT proxy fetches per IP in the subtitles window; every rendered track
-  // request counts, so this rides a wider budget than the list endpoint
-  SUBTITLES_PROXY_REQUEST_LIMIT: z.coerce.number().min(1).default(60),
+  // Subtitle-list budgets count distinct requested items per IP and window;
+  // repeated requests for the same item (including multiple installed config
+  // links) share one slot, and cached lists are free
+  SUBTITLES_REQUEST_LIMIT: z.coerce.number().min(1).default(60),
+  // VTT proxy distinct track URLs per IP in the subtitles window; repeated
+  // requests for one already-proxied URL are free, so this rides a wider
+  // budget than the list endpoint
+  SUBTITLES_PROXY_REQUEST_LIMIT: z.coerce.number().min(1).default(120),
 
   // Outbound proxy
   PROXY_URL: z.string().default(""),
