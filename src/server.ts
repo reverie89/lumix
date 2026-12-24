@@ -8,8 +8,8 @@ import { visitLog } from "./api/middleware/visit-log.js";
 import { closeSqlite } from "./db/sqlite.js";
 import { initMigrations } from "./db/drizzle.js";
 import { buildManifest } from "./lib/manifest.js";
+import { runWarmBoards } from "./service/warm-cache.js";
 import { ENV } from "./utils/env.js";
-import { WARM_PAGE_DELAY_MS } from "./utils/constant.js";
 import { Logger } from "./utils/logger.js";
 import { APP_NAME, APP_VERSION } from "./utils/version.js";
 
@@ -31,55 +31,41 @@ const SPLASH = `
 
 /**
  * Warm the default boards' first two Stremio pages (~200 latest items per
- * board) so scrolling a board opens on cache hits. One request in flight
- * at a time, WARM_PAGE_DELAY_MS between fetches — upstream sees a slow
- * trickle instead of a burst. An empty page ends its board: no deeper
- * pages exist, or every row was filtered. Failures are logged, not
- * fatal — the first client request warms the page instead.
+ * board) so scrolling a board opens on cache hits. Each provider warms
+ * sequentially with WARM_PAGE_DELAY_MS between its own requests, while
+ * different upstream providers warm concurrently. Availability filtering can
+ * hide every row before probes fill in, so both pages are always warmed.
+ * Failures are logged, not fatal — the first client request warms the page
+ * instead.
  */
 async function warmCache() {
   const boards = buildManifest()
     .catalogs.filter((catalog) => {
       return !catalog.id.toLowerCase().includes("search");
     })
-    .map((catalog) => `/catalog/${catalog.type}/${catalog.id}.json`);
-  const skips = [0, 100]; // ~200 latest items per board
-  const warmUrl = async (url: string): Promise<number> => {
+    .map((catalog) => ({
+      provider: catalog.id.split(".")[0] ?? "",
+      path: `/catalog/${catalog.type}/${catalog.id}.json`,
+    }));
+  const warmUrl = async (url: string): Promise<void> => {
     // 127.0.0.1, not localhost: the name may resolve to ::1, which a
     // 0.0.0.0 bind does not cover. The marker header keeps the boot's
     // own traffic out of the visit log and the rate limiter
     const response = await fetch(`http://127.0.0.1:${PORT}${url}`, {
       headers: { "x-lumix-warm": "1" },
     });
-    const metas = (await response.json())?.metas;
-    // -1: no metas array (the manifest, or an unparsable body) — nothing
-    // to decide about deeper pages
-    return Array.isArray(metas) ? metas.length : -1;
+    await response.json();
   };
   let failures = 0;
-  let first = true;
-  const pacedFetch = async (url: string) => {
-    if (!first) {
-      await new Promise((resolve) => setTimeout(resolve, WARM_PAGE_DELAY_MS));
-    }
-    first = false;
+  const warmPath = async (url: string): Promise<void> => {
     try {
-      return await warmUrl(url);
+      await warmUrl(url);
     } catch {
       failures += 1;
-      return -1;
     }
   };
-  await pacedFetch("/manifest.json");
-  for (const board of boards) {
-    for (const skip of skips) {
-      const url =
-        skip === 0 ? board : board.replace(/\.json$/, `/skip=${skip}.json`);
-      // Availability filtering can hide every row on a page before probes
-      // fill in; always warm both pages so every catalog title can be probed.
-      await pacedFetch(url);
-    }
-  }
+  await warmPath("/manifest.json");
+  await runWarmBoards(boards, warmPath);
   if (failures > 0) {
     logger.error(`Warm cache failures | ${failures}`);
   }

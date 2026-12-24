@@ -19,14 +19,15 @@ own per-IP budget (`HLS_PROXY_REQUEST_LIMIT`, default 120, in the stream
 window): repeats of one playlist URL stay free and an exhausted budget
 answers plain-text `429` with `Retry-After`; its fetch/parse failures fail
 open with a `302` to the upstream playlist. `WARM_CACHE` runs `warmCache()`
-(`src/server.ts`) at startup: each default board's first two Stremio pages
-(~200 latest items), one paced fetch at a time (`WARM_PAGE_DELAY_MS`) so
-upstream sees a trickle, not a burst. Both pages are always warmed even when
-availability filtering hides unknown rows before probes complete; known stale
-rows stay visible while their refresh is queued. Warm catalog responses
-enqueue unknown or stale CinemaOS titles for the same serial, paced background
-probe pass as client catalog/search requests; refresh is demand-driven (no
-periodic sweep).
+(`src/server.ts`) at startup for each default board's first two Stremio pages
+(~200 latest items). Providers warm concurrently through `runWarmBoards`
+(`src/service/warm-cache.ts`), while each provider's own boards stay
+sequential with `WARM_PAGE_DELAY_MS` between its requests so each upstream
+sees a trickle. Both pages are always warmed even when availability filtering
+hides unknown rows before probes complete; known stale rows stay visible while
+their refresh is queued. Warm catalog responses enqueue unknown or stale
+CinemaOS titles for the same serial, paced background probe pass as client
+catalog/search requests; refresh is demand-driven (no periodic sweep).
 
 Probe progress logs at INFO: each finished probe records
 `Probe ok | <externalId> | <title> | <labels>` (or `streamless` when it found
