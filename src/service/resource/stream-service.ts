@@ -47,13 +47,16 @@ class StreamService {
         }
         const providerSeason =
           extractSeason(stream.provider_content.title).season ?? 1;
+        const storedSeason = Number(stream.stream.season) || 1;
+        const displaySeason =
+          providerSeason !== 1 ? providerSeason : storedSeason;
         const { title, year } = stream.provider_content;
         const presentation = formatStreamPresentation({
           provider,
           displayName,
           title,
           year,
-          season: providerSeason,
+          season: displaySeason,
           episode,
           source: stream.stream.source ?? undefined,
           label: stream.stream.label ?? undefined,

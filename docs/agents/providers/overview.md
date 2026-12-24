@@ -88,7 +88,9 @@ owns per-origin health memory and its tests pin the selection algorithm.
 Catalog, search, meta and kisskh subtitles retry through it; kubb fetches
 each family's page cert independently and re-signs once per family. Stream
 generation tries every deployment source in order, skips failing sources and
-deduplicates identical resolved playback URLs. Deployment labels and
+deduplicates identical resolved playback URLs. Persisted stream rows key by
+provider content, season and episode (`content.season ?? 1`) so multi-season
+replays cannot collide. Deployment labels and
 hostnames are never used as public stream names or group keys; every stream
 row uses the provider's public display label (`PROVIDER_LABELS`/SHORT_NAME)
 while content-level variant labels (language, group) remain visible.

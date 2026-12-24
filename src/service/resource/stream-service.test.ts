@@ -16,11 +16,13 @@ const row = (overrides: {
   label?: string | null;
   provider?: string;
   url?: string;
+  season?: string;
 } = {}) => ({
   stream: {
     url: overrides.url ?? "https://cdn.test/ep1.m3u8",
     source: overrides.source ?? null,
     label: overrides.label ?? null,
+    season: overrides.season ?? "1",
     updatedAt: new Date(),
     ttl: 60 * 1000,
   },
@@ -72,5 +74,21 @@ describe("StreamService.getDbStreams", () => {
         filename: "Lovely Runner S01E01-maccms-A-国语",
       },
     });
+  });
+
+  it("queries and renders the requested season from the stored stream", async () => {
+    getStreamsJoinProvider.mockResolvedValue([row({ season: "2" })]);
+    const streams = await StreamService.getDbStreams(
+      "cinemaos:series-1396",
+      2,
+      1,
+      "L/CinemaOS",
+    );
+    expect(getStreamsJoinProvider).toHaveBeenCalledWith(
+      "cinemaos:series-1396",
+      2,
+      1,
+    );
+    expect(streams[0]?.description).toBe("S02E01");
   });
 });

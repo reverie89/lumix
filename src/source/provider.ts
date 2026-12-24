@@ -104,7 +104,7 @@ export abstract class BaseProvider {
       if (cached) return cached;
       const dbStreams = await StreamService.getDbStreams(
         `${this.name}:${content[this.providerIdField]}`,
-        1,
+        season ?? 1,
         episode ?? 1,
         this.displayName,
       );
@@ -209,6 +209,7 @@ export abstract class BaseProvider {
     opts: { source?: string | undefined; label?: string | undefined } = {},
   ): Promise<Stream[]> {
     const { title, year, season, episode } = content;
+    const streamSeason = season ?? 1;
     // The stream row FKs provider_content: persist the unlinked row first,
     // then let the fire-and-forget TMDB sync link it.
     await ProviderService.persistContentMapping(
@@ -254,7 +255,7 @@ export abstract class BaseProvider {
         externalId: extId.toString(),
         source: opts.source ?? null,
         label: opts.label ?? null,
-        season: "1",
+        season: streamSeason.toString(),
         episode: episode?.toString() ?? "1",
         url: this.dbStreamUrl(url),
         ttl: TTL_MS.stream,
