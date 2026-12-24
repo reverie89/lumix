@@ -215,6 +215,7 @@ describe("buildCatalogHandler CinemaOS cache and probing", () => {
       configWith(["English"]) as any,
     );
     expect(english.metas).toEqual([]);
+    expect(english.cacheMaxAge).toBeUndefined();
     await streamProbeQueue.idle();
     expect(probeSpy).toHaveBeenCalledWith("movie-7778");
     expect(probeSpy).not.toHaveBeenCalledWith("movie-7777");
@@ -226,6 +227,7 @@ describe("buildCatalogHandler CinemaOS cache and probing", () => {
       configWith(["Hindi"]) as any,
     );
     expect(hindi.metas.map((meta) => meta.id)).toEqual([known.id]);
+    expect(hindi.cacheMaxAge).toBeUndefined();
     expect(catalogSpy).toHaveBeenCalledTimes(1);
 
     const catalogPath = "/catalog/movie/cinemaos.movie.Netflix.json";

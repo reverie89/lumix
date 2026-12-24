@@ -27,7 +27,11 @@ sees a trickle. Both pages are always warmed even when availability filtering
 hides unknown rows before probes complete; known stale rows stay visible while
 their refresh is queued. Warm catalog responses enqueue unknown or stale
 CinemaOS titles for the same serial, paced background probe pass as client
-catalog/search requests; refresh is demand-driven (no periodic sweep).
+catalog/search requests; refresh is demand-driven (no periodic sweep). Catalog responses advertise no
+positive client cache age, so Stremio revalidates boards on each load; lumix
+still serves raw catalog metadata from its server cache (4h positive, 1m
+negative/empty) and applies availability filtering locally without upstream
+traffic.
 
 Probe progress logs at INFO: each finished probe records
 `Probe ok | <externalId> | <title> | <labels>` (or `streamless` when it found

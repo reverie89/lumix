@@ -317,11 +317,8 @@ function registerAddonRoutes(
       }
       const addonRouter = createRouter(builder.getInterface());
       const response = await addonRouter(c.req.raw);
-      if (response) {
-        c.header(
-          "Cache-Control",
-          response.headers.get("Cache-Control") || "no-cache",
-        );
+      if (response && !response.headers.get("Cache-Control")) {
+        response.headers.set("Cache-Control", "no-cache");
       }
       return response || c.notFound();
     });

@@ -342,24 +342,21 @@ export async function buildCatalogHandler(
         : await provider.getCatalog(args, config);
       cacheCatalog = { metas };
       if (metas.length > 0) {
-        cacheCatalog.cacheMaxAge = 2 * 60 * 60;
         cache.set(catalogKey, cacheCatalog, 4 * 60 * 60 * 1000);
       } else {
         cache.set(catalogKey, cacheCatalog, NEGATIVE_TTL_MS);
       }
     }
     // Provider-owned per-request filtering: raw catalog metadata stays
-    // cached, while stored availability snapshots and filters apply on every
-    // read.
+    // cached server-side, while stored availability snapshots and filters
+    // apply on every read. Do not advertise a positive client cache age:
+    // boards can change as probes/freshness update, so Stremio revalidates
+    // each load.
     const metas = await provider.filterCatalogMetas(
       cacheCatalog.metas ?? [],
       config,
     );
-    const metaPreviews: { metas: MetaPreview[] } & Cache = { metas };
-    if (metas.length > 0 && cacheCatalog.cacheMaxAge !== undefined) {
-      metaPreviews.cacheMaxAge = cacheCatalog.cacheMaxAge;
-    }
-    return metaPreviews;
+    return { metas };
   } catch (error) {
     logger.error(`Catalog handler error: ${error}`);
     return { metas: [] };

@@ -53,7 +53,9 @@ describe("catalog rate-limit bypass", () => {
       `/catalog/series/${BOARD_ID}.json`,
       `/catalog/series/${BOARD_ID}/skip=100.json`,
     ]) {
-      const body = await (await request(url, ip)).json();
+      const response = await request(url, ip);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+      const body = await response.json();
       expect(body.metas[0].name).toBe("Cached Row");
     }
     // A cache miss is still counted: over budget it gets the placeholder
