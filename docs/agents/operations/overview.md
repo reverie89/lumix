@@ -14,7 +14,11 @@ re-fetch after the window. Only cache misses count:
 `catalogLimiterWithBypass` (`src/api/router/stremio.ts`) waves a request
 through when `catalogCacheHit` (`src/lib/addon.ts`) says the handler would
 answer from the response cache, and the boot's own warm traffic
-(`x-lumix-warm`) is exempt too. `WARM_CACHE` runs `warmCache()`
+(`x-lumix-warm`) is exempt too. The HLS playlist proxy (`/hls/...`) has its
+own per-IP budget (`HLS_PROXY_REQUEST_LIMIT`, default 120, in the stream
+window): repeats of one playlist URL stay free and an exhausted budget
+answers plain-text `429` with `Retry-After`; its fetch/parse failures fail
+open with a `302` to the upstream playlist. `WARM_CACHE` runs `warmCache()`
 (`src/server.ts`) at startup: each default board's first two Stremio pages
 (~200 latest items), one paced fetch at a time (`WARM_PAGE_DELAY_MS`) so
 upstream sees a trickle, not a burst.
@@ -32,8 +36,9 @@ emits it to an in-process bus; `GET /events` on the internal router streams
 the bus as SSE (heartbeat keep-alive, `EventSource` auto-reconnect). Only
 salted hashes are stored — `ip_hash` rotates daily (same-day dedup only)
 and `config_hash` per config; the salt lives in the `meta` table. Static
-assets, the warm-cache's own boot requests (`x-lumix-warm` header) and
-unrecognized paths are never logged, and rows older than 30 days are
+assets, the warm-cache's own boot requests (`x-lumix-warm` header), the
+unclassified `/hls/` playlist proxy and unrecognized paths are never logged,
+and rows older than 30 days are
 pruned at startup next to `pruneExpiredRows`. With `INTERNAL_PORT` unset
 there is no second listener and nothing is logged. The chart library is
 the Chart.js UMD build vendored at `public/vendor/chart.umd.js` (its

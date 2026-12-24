@@ -3,6 +3,7 @@ import { Provider } from "../utils/config.js";
 import {
   getSourcesStatus,
   loadSourcesFileAt,
+  maccmsAdBlockEnabled,
   parseSourcesText,
   parseSourcesYaml,
   providerSources,
@@ -116,6 +117,39 @@ describe("deployment source resolution", () => {
 });
 
 describe("MacCMS sources", () => {
+  it("reads the ad_block toggle with default on and strict boolean validation", () => {
+    const off = parseSourcesYaml(`
+      providers:
+        maccms:
+          ad_block: false
+          sources:
+            - url: https://source-a.example/api.php/provide/vod/
+    `);
+    expect(maccmsAdBlockEnabled(off)).toBe(false);
+    const on = parseSourcesYaml(`
+      providers:
+        maccms:
+          ad_block: true
+          sources: []
+    `);
+    expect(maccmsAdBlockEnabled(on)).toBe(true);
+    const omitted = parseSourcesYaml(`
+      providers:
+        maccms:
+          sources: []
+    `);
+    expect(maccmsAdBlockEnabled(omitted)).toBe(true);
+    expect(maccmsAdBlockEnabled()).toBe(true);
+    expect(() =>
+      parseSourcesYaml(`
+        providers:
+          maccms:
+            ad_block: "false"
+            sources: []
+      `),
+    ).toThrow();
+  });
+
   it("resolves ordered labelled bases with normalized base keys", () => {
     const sources = resolveSources(
       parseSourcesYaml(`
@@ -170,6 +204,14 @@ describe("source status", () => {
     expect(serialized).toContain("providers.kisskh.mirrors");
     expect(serialized).not.toContain("Secret");
     expect(serialized).not.toContain("source-a.example");
+
+    const invalidToggle = parseSourcesText(
+      "providers:\n  maccms:\n    ad_block: maybe\n    sources: []",
+    );
+    expect(invalidToggle.status.state).toBe("invalid_schema");
+    expect(JSON.stringify(invalidToggle.status)).toContain(
+      "providers.maccms.ad_block",
+    );
   });
 
   it("tracks providers left without usable sources", () => {

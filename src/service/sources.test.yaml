@@ -15,6 +15,7 @@ providers:
       - https://mirror-a.test
       - https://mirror-b.test
   maccms:
+    ad_block: true
     sources:
       - label: A
         url: https://mirror-a.test/api.php/provide/vod/

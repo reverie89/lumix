@@ -32,9 +32,11 @@ const mirrorProviderSchema = z
   .strict();
 
 // MacCMS bases are independent content libraries: each entry is its own
-// upstream source with an optional operator label.
+// upstream source with an optional operator label. ad_block toggles the
+// playlist ad filter provider-wide; omitted means on.
 const maccmsProviderSchema = z
   .object({
+    ad_block: z.boolean().optional(),
     sources: z.array(
       z
         .object({
@@ -256,6 +258,13 @@ export function providerSources(provider: Provider): DeploymentSource[] {
 /** Deployment source URLs for a provider. */
 export function providerSourceUrls(provider: Provider): string[] {
   return providerSources(provider).map((source) => source.url);
+}
+
+/** Operator toggle for MacCMS playlist ad filtering; omitted means on. */
+export function maccmsAdBlockEnabled(
+  file: SourcesFile = loaded.file,
+): boolean {
+  return file.providers.maccms?.ad_block ?? true;
 }
 
 /** Sanitized startup source status for the config page. */

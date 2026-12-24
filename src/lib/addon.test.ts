@@ -4,8 +4,10 @@ import {
   buildStreamHandler,
   providers,
   withProxyUrls,
+  withStreamProxyUrls,
 } from "./addon.js";
 import { defaultConfig } from "./manifest.js";
+import { isSeenHlsOrigin } from "../service/resource/hls-origin.js";
 import { initMigrations } from "../db/drizzle.js";
 import { getContentByTmdb, upsertContent, upsertProviderContent } from "../db/queries.js";
 import { tmdb } from "../source/tmdb.js";
@@ -60,6 +62,43 @@ describe("withProxyUrls", () => {
   });
 });
 
+describe("withStreamProxyUrls", () => {
+  it("renders /hls/ paths against the requesting origin and admits the playlist origin", () => {
+    const proxyPath = `/hls/${encodeURIComponent("https://hls-addon.test/ep.m3u8?sign=abc")}`;
+    expect(
+      isSeenHlsOrigin("https://hls-addon.test"),
+    ).toBe(false);
+    const result = withStreamProxyUrls("https://addon.example.com", {
+      streams: [{ name: "MacCMS", url: proxyPath }],
+      cacheMaxAge: 1800,
+    });
+    expect(result.streams[0]?.url).toBe(
+      `https://addon.example.com${proxyPath}`,
+    );
+    expect(isSeenHlsOrigin("https://hls-addon.test")).toBe(true);
+    expect(result.cacheMaxAge).toBe(1800);
+  });
+
+  it("leaves direct urls and placeholders untouched and does not mutate the cached list", () => {
+    const proxyPath = `/hls/${encodeURIComponent("https://hls-cache.test/ep.m3u8")}`;
+    const cached = {
+      streams: [
+        { name: "direct", url: "https://cdn.test/direct.m3u8" },
+        { name: "proxied", url: proxyPath },
+        { name: "placeholder" },
+      ],
+      cacheMaxAge: 1800,
+    };
+    const result = withStreamProxyUrls("https://addon.example.com", cached);
+    expect(result.streams[0]?.url).toBe("https://cdn.test/direct.m3u8");
+    expect(result.streams[1]?.url).toBe(
+      `https://addon.example.com${proxyPath}`,
+    );
+    expect(result.streams[2]?.url).toBeUndefined();
+    expect(cached.streams[1]?.url).toBe(proxyPath);
+  });
+});
+
 describe("legacy content heal", () => {
   it("refreshes missing originalTitle from TMDB once and persists it", async () => {
     await upsertContent("content-heal", {
@@ -97,6 +136,7 @@ describe("legacy content heal", () => {
     await buildStreamHandler(
       { id: "tt36596607:1:2", type: "series" } as any,
       config as any,
+      "https://addon.example.com",
     );
     expect(spy).toHaveBeenCalledTimes(1);
     expect((await getContentByTmdb("274660", "series"))?.originalTitle).toBe(
@@ -107,6 +147,7 @@ describe("legacy content heal", () => {
     await buildStreamHandler(
       { id: "tt36596607:1:3", type: "series" } as any,
       config as any,
+      "https://addon.example.com",
     );
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();

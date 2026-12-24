@@ -201,3 +201,12 @@ export function isSourceUrl(url: string): boolean {
     return false;
   }
 }
+
+/** True when the URL path itself is an HLS playlist (query ignored). */
+export function isDirectM3u8Url(value: string): boolean {
+  try {
+    return /\.m3u8$/i.test(new URL(value).pathname);
+  } catch {
+    return false;
+  }
+}

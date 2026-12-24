@@ -78,6 +78,8 @@ services:
       ## Stream window minutes / request limit | 10 / 40
       - STREAM_WINDOW_MINUTES=
       - STREAM_REQUEST_LIMIT=
+      ## HLS playlist proxy distinct playlist URLs in the stream window | 120
+      - HLS_PROXY_REQUEST_LIMIT=
       ## Subtitles window minutes / request limit | 10 / 30
       - SUBTITLES_WINDOW_MINUTES=
       - SUBTITLES_REQUEST_LIMIT=

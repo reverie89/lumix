@@ -18,7 +18,9 @@ providers:
     mirrors:
       - https://source-a.example
   # MacCMS: independent content libraries, all searched for streams.
+  # ad_block toggles the playlist ad filter for all MacCMS sources (default: true).
   maccms:
+    ad_block: true
     sources:
       - label: A
         url: https://source-a.example/api.php/provide/vod/

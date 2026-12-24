@@ -45,6 +45,9 @@ const envSchema = z.object({
   META_REQUEST_LIMIT: z.coerce.number().min(1).default(60),
   STREAM_WINDOW_MINUTES: z.coerce.number().min(1).default(10),
   STREAM_REQUEST_LIMIT: z.coerce.number().min(1).default(40),
+  // HLS playlist proxy distinct playlist URLs per IP in the stream window;
+  // repeats of one already-proxied playlist URL are free
+  HLS_PROXY_REQUEST_LIMIT: z.coerce.number().min(1).default(120),
   SUBTITLES_WINDOW_MINUTES: z.coerce.number().min(1).default(10),
   SUBTITLES_REQUEST_LIMIT: z.coerce.number().min(1).default(30),
   // VTT proxy fetches per IP in the subtitles window; every rendered track

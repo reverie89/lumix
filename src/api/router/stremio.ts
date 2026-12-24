@@ -8,7 +8,7 @@ import {
   Stream,
   Subtitle,
 } from "@stremio-addon/sdk";
-import { rateLimiter } from "hono-rate-limiter";
+import { rateLimiter, type RateLimitInfo } from "hono-rate-limiter";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import {
   buildCatalogHandler,
@@ -37,6 +37,14 @@ import {
   normalizeKisskhTiers,
 } from "../../source/kisskh-catalogs.js";
 import { isSeenSubtitleOrigin } from "../../source/kisskh.js";
+import {
+  isSeenHlsOrigin,
+  rememberHlsOrigin,
+} from "../../service/resource/hls-origin.js";
+import { resolveHlsPlaylist } from "../../service/resource/hls-proxy.js";
+import { maccmsAdBlockEnabled } from "../../service/source-resolver.js";
+import { decodeProxyTarget } from "../../utils/domain.js";
+import { isDirectM3u8Url } from "../../utils/format.js";
 import {
   expandOleCatalogs,
   normalizeOleTiers,
@@ -84,6 +92,20 @@ export const limiterKey = (
   const provider = providerIdPrefix.exec(path)?.[1];
   return provider ? `${ip}:${provider}` : ip;
 };
+
+// Hono's default Env has no `rateLimit` variable typed; hono-rate-limiter
+// stores the per-request info there. One accessor keeps that boundary in
+// one place.
+function rateLimitInfo(c: Context): RateLimitInfo | undefined {
+  return (c.get as (key: string) => unknown)("rateLimit") as
+    | RateLimitInfo
+    | undefined;
+}
+
+function remainingSeconds(resetTime?: number): string {
+  if (!resetTime) return "5";
+  return String(Math.max(1, Math.ceil((resetTime - Date.now()) / 1000)));
+}
 
 const getLimiter = (
   resource: ShortManifestResource,
@@ -264,7 +286,7 @@ function registerAddonRoutes(
       }
       if (resources.has("stream")) {
         builder.defineStreamHandler(async (args) => {
-          return await buildStreamHandler(args, config);
+          return await buildStreamHandler(args, config, origin);
         });
       }
       if (resources.has("subtitles")) {
@@ -492,6 +514,26 @@ registerAddonRoutes(configStremioRoutes, (origin, c) => {
 // The VTT proxy serves a file, not a Stremio resource payload — a limited
 // response must stay plain text (players would try to parse the resource
 // placeholder JSON as VTT and fail every track).
+function buildTextProxyLimitResponse(
+  c: Context,
+  resetTime: number | undefined,
+  resource: string,
+): Response {
+  const { ip } = extractHeaderInfo(c);
+  const remaining = remainingSeconds(resetTime);
+  logger.warn(
+    `Rate limit | Resource: ${resource}, IP: ${ip}, Wait: ${remaining}s`,
+  );
+  const response = c.text(
+    `Too Many Requests\nRetry after ${remaining} seconds`,
+    429,
+  );
+  response.headers.set("Retry-After", remaining);
+  // Transient: clients must re-fetch after the window passes
+  response.headers.set("Cache-Control", "no-cache");
+  return response;
+}
+
 const subtitleProxyLimiter = rateLimiter({
   windowMs: ENV.SUBTITLES_WINDOW_MINUTES * 60 * 1000,
   limit: ENV.SUBTITLES_PROXY_REQUEST_LIMIT,
@@ -500,30 +542,17 @@ const subtitleProxyLimiter = rateLimiter({
     return ip;
   },
   handler: (c) => {
-    const { ip } = extractHeaderInfo(c);
-    const remaining = c.res.headers.get("RateLimit-Reset") ?? "5";
-    logger.warn(
-      `Rate limit | Resource: subtitles-proxy, IP: ${ip}, Wait: ${remaining}s`,
+    return buildTextProxyLimitResponse(
+      c,
+      rateLimitInfo(c)?.resetTime?.getTime(),
+      "subtitles-proxy",
     );
-    const response = c.text(
-      `Too Many Requests\nRetry after ${remaining} seconds`,
-      429,
-    );
-    response.headers.set("Retry-After", remaining);
-    // Transient: clients must re-fetch after the window passes
-    response.headers.set("Cache-Control", "no-cache");
-    return response;
   },
 });
 stremio.use("/subtitle/:url{.*}", subtitleProxyLimiter);
 stremio.get("/subtitle/:url{.*}", async (c) => {
   const rawParam = c.req.param("url");
-  let candidate = rawParam;
-  try {
-    candidate = decodeURIComponent(rawParam);
-  } catch {
-    // Keep the raw param; it may already be decoded or plain
-  }
+  const candidate = decodeProxyTarget(rawParam);
   let subtitleOrigin = "";
   try {
     const parsed = new URL(candidate);
@@ -555,6 +584,62 @@ stremio.get("/subtitle/:url{.*}", async (c) => {
   } catch (error) {
     logger.error(`Fail subtitle proxy | ${error}`);
     return c.text("Invalid subtitle URL", 400);
+  }
+});
+
+const hlsProxyLimiter = rateLimiter({
+  windowMs: ENV.STREAM_WINDOW_MINUTES * 60 * 1000,
+  limit: ENV.HLS_PROXY_REQUEST_LIMIT,
+  keyGenerator: (c) => {
+    const { ip } = extractHeaderInfo(c);
+    return ip;
+  },
+  handler: (c) => {
+    return buildTextProxyLimitResponse(
+      c,
+      rateLimitInfo(c)?.resetTime?.getTime(),
+      "hls-proxy",
+    );
+  },
+});
+stremio.use("/hls/:url{.*}", hlsProxyLimiter);
+stremio.get("/hls/:url{.*}", async (c) => {
+  const rawParam = c.req.param("url");
+  const candidate = decodeProxyTarget(rawParam ?? "");
+  const redirectToUpstream = () => {
+    const response = c.redirect(candidate, 302);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  };
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return c.text("Invalid HLS playlist URL", 400);
+  }
+  if (
+    (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+    !isDirectM3u8Url(candidate)
+  ) {
+    return c.text("Invalid HLS playlist URL", 400);
+  }
+  // Disabled filtering still lets an already-issued proxied link continue to
+  // play by falling back to the upstream playlist; no server-side fetch.
+  if (!maccmsAdBlockEnabled()) return redirectToUpstream();
+  if (!isSeenHlsOrigin(parsed.origin)) {
+    return c.text("Invalid HLS playlist URL", 400);
+  }
+  try {
+    const result = await resolveHlsPlaylist(candidate);
+    if (!result) return redirectToUpstream();
+    for (const origin of result.origins) rememberHlsOrigin(origin);
+    return c.text(result.text, 200, {
+      "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+      "Cache-Control": `max-age=${TTL_SECS.stream}, public`,
+    });
+  } catch (error) {
+    logger.error(`Fail HLS playlist proxy | ${error}`);
+    return redirectToUpstream();
   }
 });
 

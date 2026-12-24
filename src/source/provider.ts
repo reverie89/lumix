@@ -109,15 +109,18 @@ export abstract class BaseProvider {
         this.displayName,
       );
       if (dbStreams.length > 0) {
-        cache.set(streamKey, dbStreams, TTL_MS.stream);
-        return dbStreams;
+        const wrapped = dbStreams.map((stream) => this.wrapStream(stream));
+        cache.set(streamKey, wrapped, TTL_MS.stream);
+        return wrapped;
       }
       const target = await this.resolveStreamTarget(content, config);
       if (target === null) {
         this.logger.log("No results");
         return [];
       }
-      const streams = await this.generateStreams(target, content, config);
+      const streams = (await this.generateStreams(target, content, config)).map(
+        (stream) => this.wrapStream(stream),
+      );
       if (streams.length > 0) cache.set(streamKey, streams, TTL_MS.stream);
       return streams;
     } catch (error: any) {
@@ -181,6 +184,21 @@ export abstract class BaseProvider {
    */
   protected dbStreamUrl(url: string): string {
     return cleanUrl(url);
+  }
+
+  /**
+   * The url rendered in stream responses and provider caches. Defaults to
+   * the resolved upstream url; providers whose playback must pass through an
+   * addon proxy override this with an origin-independent path. Applied to
+   * both live stream rows and DB replays before caching, while persisted rows
+   * keep `dbStreamUrl`.
+   */
+  protected playbackUrl(url: string): string {
+    return url;
+  }
+
+  private wrapStream(stream: Stream): Stream {
+    return stream.url ? { ...stream, url: this.playbackUrl(stream.url) } : stream;
   }
 
   protected async buildStream(

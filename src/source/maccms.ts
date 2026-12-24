@@ -7,16 +7,18 @@ import {
   Subtitle,
 } from "@stremio-addon/sdk";
 import { MirrorFailover } from "../service/mirror-failover.js";
-import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
+import {
+  maccmsAdBlockEnabled,
+  providerSourceUrls,
+  SOURCES_PATH,
+} from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
 import { axiosGet } from "../utils/axios.js";
 import { Prefix, Provider, UserConfig } from "../utils/config.js";
 import { MIRROR_FAIL_TTL_MS } from "../utils/constant.js";
-import {
-  MaccmsDetailError,
-  RateLimitError,
-} from "../utils/error.js";
-import { sourceBaseKey } from "../utils/format.js";
+import { createHlsProxyPath } from "../utils/domain.js";
+import { MaccmsDetailError, RateLimitError } from "../utils/error.js";
+import { isDirectM3u8Url, sourceBaseKey } from "../utils/format.js";
 import { matchTitles } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
 import { ContentDetail, titleAliases } from "./meta.js";
@@ -207,15 +209,6 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-/** True when the URL path itself is an HLS playlist (query ignored). */
-export function isDirectM3u8Url(value: string): boolean {
-  try {
-    return /\.m3u8$/i.test(new URL(value).pathname);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Extract the HLS playlist from a MacCMS share/play page. The pages embed
  * `var main = "/path/index.m3u8?sign=...";` (relative to the page origin);
@@ -288,6 +281,10 @@ export class MaccmsScraper extends BaseProvider {
   // Share-resolved m3u8 urls carry a playback signature in the query.
   protected override dbStreamUrl(url: string): string {
     return url;
+  }
+
+  protected override playbackUrl(url: string): string {
+    return maccmsAdBlockEnabled() ? createHlsProxyPath(url) : url;
   }
 
   /** GET one MacCMS endpoint from a specific API base. */

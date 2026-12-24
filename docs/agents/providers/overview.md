@@ -62,7 +62,9 @@ contains a `providers` map: mirror
 providers (`kisskh`, `ole`, `kubb`) have an optional operator `label` naming
 the mirror set and an ordered `mirrors` list of base URLs; stream-only
 `maccms` has ordered `sources` entries with per-base `label` and `url` (full
-MacCMS API bases). Source addresses and labels never appear on the config
+MacCMS API bases), plus an optional provider-wide `ad_block`
+boolean toggling playlist ad filtering (default `true`; read at startup and
+never exposed publicly). Source addresses and labels never appear on the config
 page, manifest or public stream rows, and users cannot add or override
 sources from their configuration. A provider block's presence enables that
 provider; disabling a provider suppresses all its outbound source use.
@@ -104,6 +106,24 @@ variant/group label; identical resolved URLs are deduplicated. The
 provider-content row is persisted before the stream row, keyed on the
 inbound content id because no provider-scoped id exists.
 
+When `maccms.ad_block` is enabled, MacCMS stream responses replace each
+resolved playlist URL with an origin-independent `/hls/<encoded>` proxy path
+rendered against the requesting origin (`withStreamProxyUrls` in
+`src/lib/addon.ts`) and keep DB persistence raw. The playlist-only endpoint
+(`GET /hls/...`, `src/api/router/stremio.ts`, `src/service/resource/hls-proxy.ts`)
+fetches the playlist, drops every occurrence of repeated contiguous
+segment-URL blocks from media playlists, routes master variant/rendition
+playlists back through `/hls`, and resolves relative URI references against
+the upstream URL so segments still load directly from the CDN. Only origins
+remembered from returned stream URLs or rewritten master playlists are
+admitted while filtering is enabled; fetch/parse failures and toggled-off
+filtering fall back with a `302` to the upstream playlist. Only the small
+playlist passes through the
+addon; video segments are never relayed and baked-in sponsor overlays in the
+video remain. See `src/service/resource/hls-playlist.ts` for the pure filter
+and `src/service/resource/hls-origin.ts` for the per-resource origin
+registry.
+
 Signing credentials are per provider and never user-facing: ole's `_vv` is
 a pure function of the timestamp (`vvParam`); kisskh derives its per-request
 `kkey` from the site's `common.js` bundle, cached per origin and re-fetched
@@ -118,7 +138,11 @@ The abstract `BaseProvider` (`src/source/provider.ts`) owns the shared
 stream template and source retry helper; a scraper implements the
 catalog/meta/subtitle methods plus the stream hooks, with
 `getMeta`/`getSubtitles` still accepting the optional `config` for language
-and enablement context, not per-user sources. `getMeta` resolves its provider detail id
+and enablement context, not per-user sources. Its `playbackUrl` hook wraps
+live and DB-replayed stream response URLs origin-independently before
+provider/response caching while `dbStreamUrl` continues to own the raw
+persisted URL; MacCMS uses it for its `/hls` proxy path when ad filtering is
+enabled. `getMeta` resolves its provider detail id
 through `BaseProvider.resolveDetailId` (the content's provider id when
 present, otherwise a title search) and returns `null` when the provider has
 no match; handler fallthrough and returned-meta ids live in

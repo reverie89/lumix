@@ -4,7 +4,6 @@ import {
   decodeMaccmsTargets,
   encodeMaccmsTargets,
   extractShareM3u8,
-  isDirectM3u8Url,
   MaccmsScraper,
   maccmsVariantLabel,
   parseMaccmsEpisodeNumber,
@@ -12,7 +11,21 @@ import {
   pickMaccmsEpisodeCandidates,
 } from "./maccms.js";
 import { Provider } from "../utils/config.js";
+import { createHlsProxyPath } from "../utils/domain.js";
+import { isDirectM3u8Url } from "../utils/format.js";
 const MACCMS_DEFAULT_MIRRORS = providerSourceUrls(Provider.MACCMS);
+
+const adBlockEnabled = vi.hoisted(() => vi.fn(() => true));
+vi.mock("../service/source-resolver.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../service/source-resolver.js")>();
+  return {
+    ...actual,
+    maccmsAdBlockEnabled: () => adBlockEnabled(),
+  };
+});
+
+const proxyPath = createHlsProxyPath;
 
 
 const axiosGet = vi.hoisted(() =>
@@ -25,11 +38,15 @@ vi.mock("../utils/axios.js", () => ({
 const upsertProviderContent = vi.fn();
 const upsertStream = vi.fn();
 const getProviderContentById = vi.fn();
+const getStreamsJoinProvider = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
+);
 vi.mock("../db/queries.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../db/queries.js")>();
   return {
     ...actual,
-    getStreamsJoinProvider: vi.fn(async () => []),
+    getStreamsJoinProvider: (...args: unknown[]) =>
+      getStreamsJoinProvider(...args),
     getProviderContentById: (id: string) => getProviderContentById(id),
     upsertProviderContent: (row: unknown) => upsertProviderContent(row),
     upsertStream: (rows: unknown) => upsertStream(rows),
@@ -99,7 +116,11 @@ beforeEach(() => {
   upsertStream.mockReset();
   getProviderContentById.mockReset();
   getProviderContentById.mockResolvedValue(undefined);
+  getStreamsJoinProvider.mockReset();
+  getStreamsJoinProvider.mockResolvedValue([]);
   tmdbEnabled.mockReturnValue(false);
+  adBlockEnabled.mockReset();
+  adBlockEnabled.mockReturnValue(true);
 });
 
 describe("parseMaccmsEpisodeNumber", () => {
@@ -244,7 +265,7 @@ describe("getStreams", () => {
       { providers: {} } as any,
     );
     expect(streams).toHaveLength(1);
-    expect(streams[0]?.url).toBe(directUrl);
+    expect(streams[0]?.url).toBe(proxyPath(directUrl));
     // Provider row exists before the stream row (streams FK provider_content)
     expect(upsertProviderContent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -262,6 +283,77 @@ describe("getStreams", () => {
         url: directUrl,
       }),
     ]);
+  });
+
+  it("returns direct upstream URLs when the sources.yaml ad block toggle is off", async () => {
+    adBlockEnabled.mockReturnValue(false);
+    routeAxios([
+      ["ac=search", searchFixture],
+      ["ac=detail", detailFixture],
+    ]);
+    const streams = await scraper.getStreams(
+      {
+        id: "tt33057243",
+        imdbId: "tt33057243",
+        title: "巨塔之后",
+        year: 2025,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams[0]?.url).toBe(directUrl);
+    expect(upsertStream).toHaveBeenCalledWith([
+      expect.objectContaining({ url: directUrl }),
+    ]);
+  });
+
+  it("wraps DB-replayed MacCMS stream URLs and respects the sources.yaml toggle", async () => {
+    getStreamsJoinProvider.mockResolvedValue([
+      {
+        stream: {
+          url: directUrl,
+          source: null,
+          label: null,
+          season: "1",
+          updatedAt: new Date(),
+          ttl: 60 * 1000,
+        },
+        provider_content: {
+          provider: "maccms",
+          title: "巨塔之后",
+          year: 2025,
+        },
+      },
+    ]);
+    const on = await scraper.getStreams(
+      {
+        id: "tt33057244",
+        title: "巨塔之后",
+        year: 2025,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(on[0]?.url).toBe(proxyPath(directUrl));
+    expect(axiosGet).not.toHaveBeenCalled();
+
+    adBlockEnabled.mockReturnValue(false);
+    const off = await scraper.getStreams(
+      {
+        id: "tt33057245",
+        title: "巨塔之后",
+        year: 2025,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(off[0]?.url).toBe(directUrl);
   });
 
   it("searches the bases in order and uses the base that matched for detail", async () => {
@@ -290,7 +382,7 @@ describe("getStreams", () => {
       { providers: {} } as any,
     );
     expect(streams[0]?.url).toBe(
-      "https://play.cdn.test/ep2/index.m3u8",
+      proxyPath("https://play.cdn.test/ep2/index.m3u8"),
     );
     const detailCall = axiosGet.mock.calls.find(([url]) =>
       String(url).includes("ac=detail"),
@@ -317,7 +409,7 @@ describe("getStreams", () => {
       } as any,
       { providers: {} } as any,
     );
-    expect(streams[0]?.url).toBe(directUrl);
+    expect(streams[0]?.url).toBe(proxyPath(directUrl));
   });
 
   it("resolves a share page to its signed m3u8 and keeps the query in db", async () => {
@@ -339,7 +431,7 @@ describe("getStreams", () => {
     );
     const expected =
       "https://share.cdn.test/20250827/5119_d2762cd7/index.m3u8?sign=261d10b36dba3132294b5ecb758b7f6a";
-    expect(streams[0]?.url).toBe(expected);
+    expect(streams[0]?.url).toBe(proxyPath(expected));
     expect(upsertStream).toHaveBeenCalledWith([
       expect.objectContaining({ url: expected }),
     ]);
@@ -406,9 +498,9 @@ describe("getStreams", () => {
       { providers: {} } as any,
     );
     expect(streams.map((stream) => [stream.name, stream.description, stream.url])).toEqual([
-      ["L/MacCMS", "S01E01 · 国语", "https://cdn1.test/1.m3u8"],
-      ["L/MacCMS", "S01E01 · 粤语", "https://cdn2.test/2.m3u8"],
-      ["L/MacCMS", "S01E01 · 国语", "https://cdn3.test/3.m3u8"],
+      ["L/MacCMS", "S01E01 · 国语", proxyPath("https://cdn1.test/1.m3u8")],
+      ["L/MacCMS", "S01E01 · 粤语", proxyPath("https://cdn2.test/2.m3u8")],
+      ["L/MacCMS", "S01E01 · 国语", proxyPath("https://cdn3.test/3.m3u8")],
     ]);
     expect(upsertStream).toHaveBeenCalledWith([
       expect.objectContaining({ source: "L/MacCMS", label: "国语" }),
@@ -453,8 +545,8 @@ describe("getStreams", () => {
       { providers: {} } as any,
     );
     expect(streams.map((stream) => [stream.name, stream.description, stream.url])).toEqual([
-      ["L/MacCMS · group-a", "S01E01", "https://cdn.test/a.m3u8"],
-      ["L/MacCMS · group-b", "S01E01", "https://cdn.test/b.m3u8"],
+      ["L/MacCMS · group-a", "S01E01", proxyPath("https://cdn.test/a.m3u8")],
+      ["L/MacCMS · group-b", "S01E01", proxyPath("https://cdn.test/b.m3u8")],
     ]);
   });
 

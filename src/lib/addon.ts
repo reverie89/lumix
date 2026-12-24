@@ -14,6 +14,7 @@ import {
 import ProviderService, {
   ProviderContentSource,
 } from "../service/provider/provider-service.js";
+import { rememberHlsOrigin } from "../service/resource/hls-origin.js";
 import { upsertContent } from "../db/queries.js";
 import { KisskhScraper } from "../source/kisskh.js";
 import { OleScraper } from "../source/ole.js";
@@ -23,7 +24,12 @@ import { ContentDetail, ContentId } from "../source/meta.js";
 import { BaseProvider } from "../source/provider.js";
 import { tmdb, isTmdbEnabled, tmdbLanguage } from "../source/tmdb.js";
 import { cache, TTL_MS, TTL_SECS } from "../utils/cache.js";
-import { createSubtitleProxyUrl } from "../utils/domain.js";
+import {
+  HLS_PROXY_PREFIX,
+  createHlsProxyUrl,
+  createSubtitleProxyUrl,
+  decodeProxyTarget,
+} from "../utils/domain.js";
 import { extractTitle, safeYear } from "../utils/format.js";
 import { Logger } from "../utils/logger.js";
 import { defaultConfig } from "./manifest.js";
@@ -358,12 +364,13 @@ export async function buildMetaHandler(
 export async function buildStreamHandler(
   args: StreamHandlerArgs,
   config: UserConfig = defaultConfig,
+  origin: string,
 ): Promise<{ streams: Stream[] } & Cache> {
   logger.log(`Stream | ${args.id}`);
   try {
     const streamKey = `streams:${args.type}:${args.id}:${JSON.stringify(config.stream)}`;
     const cacheStreams = cache.get(streamKey);
-    if (cacheStreams) return cacheStreams;
+    if (cacheStreams) return withStreamProxyUrls(origin, cacheStreams);
     const content = await getContent(args, config);
     if (!content) {
       return { streams: [] };
@@ -394,7 +401,7 @@ export async function buildStreamHandler(
       // client retry
       cache.set(streamKey, streamResults, NEGATIVE_TTL_MS);
     }
-    return streamResults;
+    return withStreamProxyUrls(origin, streamResults);
   } catch (error) {
     logger.error(`Streams handler error: ${error}`);
     return { streams: [] };
@@ -414,6 +421,34 @@ export function withProxyUrls(
       ...subtitle,
       url: createSubtitleProxyUrl(origin, subtitle.url),
     })),
+  };
+}
+
+// Cached stream lists keep origin-independent /hls/ paths; render them
+// against the requesting client's origin and admit the playlist origin only
+// when a stream is actually returned.
+export function withStreamProxyUrls(
+  origin: string,
+  result: { streams: Stream[] } & Cache,
+): { streams: Stream[] } & Cache {
+  return {
+    ...result,
+    streams: result.streams.map((stream) => {
+      if (!stream.url?.startsWith(HLS_PROXY_PREFIX)) return stream;
+      const target = decodeProxyTarget(
+        stream.url.slice(HLS_PROXY_PREFIX.length),
+      );
+      try {
+        const parsed = new URL(target);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return stream;
+        }
+        rememberHlsOrigin(parsed.origin);
+      } catch {
+        return stream;
+      }
+      return { ...stream, url: createHlsProxyUrl(origin, target) };
+    }),
   };
 }
 
