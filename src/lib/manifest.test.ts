@@ -43,10 +43,25 @@ describe("buildManifest name", () => {
 
   it("lists every provider in the default manifest", () => {
     expect(buildManifest().name).toBe(
-      "lumix / kisskh | 欧乐 | 酷播",
+      "lumix / kisskh | 欧乐 | 酷播 | MacCMS",
     );
   });
 
+  it("omits a disabled stream-only provider from name and embedded config", () => {
+    const { maccms: _removed, ...providers } = defaultConfig.providers;
+    const manifest = buildManifest({
+      ...defaultConfig,
+      providers,
+      stream: defaultConfig.stream.filter(
+        (provider) => provider !== Provider.MACCMS,
+      ),
+    });
+    expect(manifest.name).not.toContain("MacCMS");
+    const embedded = JSON.parse(
+      Buffer.from(manifest.config![0]!.default ?? "", "base64url").toString("utf-8"),
+    );
+    expect(embedded.providers).not.toHaveProperty("maccms");
+  });
 });
 
 describe("defaultConfig", () => {
@@ -89,10 +104,31 @@ describe("defaultConfig", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.MACCMS,
     ]);
     expect(
       defaultConfig.catalogs.some((id) => id.startsWith("kubb.")),
     ).toBe(true);
+    // MacCMS is stream-only: it never adds catalog rows
+    expect(defaultConfig.providers.maccms).toEqual({});
+    expect(
+      defaultConfig.catalogs.some((id) => id.startsWith("maccms.")),
+    ).toBe(false);
+  });
+
+  it("builds a stream-only manifest when only MacCMS is configured", () => {
+    const manifest = buildManifest({
+      language: "en",
+      providers: { maccms: {} },
+      catalogs: [],
+      catalog: [],
+      stream: [Provider.MACCMS],
+    });
+    expect(manifest.resources).toContain("stream");
+    expect(manifest.resources).not.toContain("catalog");
+    expect(manifest.resources).not.toContain("meta");
+    expect(manifest.catalogs).toEqual([]);
+    expect(manifest.name).toBe("lumix / MacCMS");
   });
 
   it("expands the default tiers with no status or year rows, update rows first, kisskh then ole then kubb", () => {
@@ -216,6 +252,7 @@ describe("buildManifest language", () => {
       Provider.KISSKH,
       Provider.OLE,
       Provider.KUBB,
+      Provider.MACCMS,
     ]) {
       expect(PROVIDER_LABELS[provider], `missing label for ${provider}`).toBeTruthy();
     }

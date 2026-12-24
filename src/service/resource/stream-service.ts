@@ -7,8 +7,7 @@ import { isExpired } from "../../utils/cache.js";
 import { RATE_LIMIT_DESCRIPTION } from "../../utils/constant.js";
 import {
   extractSeason,
-  formatStreamFilename,
-  formatStreamTitle,
+  formatStreamPresentation,
 } from "../../utils/format.js";
 
 class StreamService {
@@ -46,21 +45,27 @@ class StreamService {
         if (isExpired(stream.stream.updatedAt, stream.stream.ttl)) {
           return;
         }
-        season = extractSeason(stream.provider_content.title).season ?? 1;
+        const providerSeason =
+          extractSeason(stream.provider_content.title).season ?? 1;
         const { title, year } = stream.provider_content;
-        const description = formatStreamTitle(title, year, season, episode);
-        const filename = `${formatStreamFilename(title, year, season, episode)}-${provider}`;
-        // Same key as the live path in BaseProvider.buildStream so
-        // auto-play grouping survives a cache miss
-        const bingeGroup = displayName;
+        const presentation = formatStreamPresentation({
+          provider,
+          displayName,
+          title,
+          year,
+          season: providerSeason,
+          episode,
+          source: stream.stream.source ?? undefined,
+          label: stream.stream.label ?? undefined,
+        });
         return {
           url,
-          name: displayName,
-          description,
+          name: presentation.name,
+          description: presentation.description,
           behaviorHints: {
             notWebReady: true,
-            bingeGroup,
-            filename,
+            bingeGroup: presentation.bingeGroup,
+            filename: presentation.filename,
           },
         };
       });

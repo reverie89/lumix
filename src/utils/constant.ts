@@ -16,8 +16,7 @@ export const BROWSER_HEADERS: Record<string, string> = {
   "Upgrade-Insecure-Requests": "1",
 };
 
-// kisskh serves subtitles and HLS streams from its own CDN rather than the
-// sources (sub.cdnvideo11.shop, hlsNN.cdnvideo11.shop)
+// kisskh serves subtitles and HLS streams from its own CDN
 export const KISSKH_CDN_DOMAIN = "cdnvideo11.shop";
 
 // How long a source failure stays counted (shared by every provider's
@@ -101,6 +100,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   kisskh: "kisskh",
   ole: "欧乐",
   kubb: "酷播",
+  maccms: "MacCMS",
 };
 
 export const MANIFEST_DESCRIPTION_ZH = "在线观看电视剧、电影、综艺、动漫与短剧";

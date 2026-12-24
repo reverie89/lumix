@@ -1,8 +1,11 @@
+import { providerSourceUrls } from "../service/source-resolver.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KisskhScraper } from "./kisskh.js";
 import { Provider } from "../utils/config.js";
-import { providerSourceUrls } from "../service/source-resolver.js";
+import { KisskhDetailError, RateLimitError } from "../utils/error.js";
 import { tmdb } from "./tmdb.js";
+const KISSKH_DEFAULT_MIRRORS = providerSourceUrls(Provider.KISSKH);
+
 
 const axiosGet = vi.hoisted(() =>
   vi.fn((..._args: unknown[]) => null as unknown),
@@ -24,6 +27,8 @@ vi.mock("../db/queries.js", async (importOriginal) => {
     getProviderContentById: (id: string) => dbGetProviderContent(id),
     upsertProviderContent: (row: unknown) => dbUpsertProviderContent(row),
     upsertStream: (rows: unknown) => dbUpsertStream(rows),
+    getSubtitlesJoinProvider: vi.fn(async () => []),
+    upsertSubtitles: vi.fn(),
   };
 });
 
@@ -142,7 +147,7 @@ describe("getCatalog", () => {
     ]);
     const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
     expect(url).toContain(
-      `${providerSourceUrls(Provider.KISSKH)[0]}/api/DramaList/List?page=1`,
+      `${KISSKH_DEFAULT_MIRRORS[0]}/api/DramaList/List?page=1`,
     );
   });
 });
@@ -346,7 +351,7 @@ describe("getMeta", () => {
 
   it("returns null without fetching detail when the title has no match", async () => {
     routeAxios([["/api/DramaList/Search", []]]);
-    const meta = scraper.getMeta(
+    const meta = await scraper.getMeta(
       {
         id: "tt99000002",
         title: "Missing Show",
@@ -356,7 +361,7 @@ describe("getMeta", () => {
       "series",
       { providers: {} } as any,
     );
-    await expect(meta).rejects.toThrow();
+    expect(meta).toBeNull();
     const urls = axiosGet.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes("/api/DramaList/Drama"))).toBe(false);
   });
@@ -383,7 +388,81 @@ describe("getStreams", () => {
     expect(streams).toHaveLength(1);
     // _fixUrl upgrades the protocol-relative url to https
     expect(streams[0]?.url).toBe("https://cdn.test/hls/ep.m3u8");
+    expect(streams[0]?.name).toBe("L/kisskh");
     expect(streams[0]?.description).toBe("S01E01");
+    expect(streams[0]?.behaviorHints?.bingeGroup).toBe("L/kisskh");
+  });
+
+  it("hides deployment labels behind the provider display name", async () => {
+    routeAxios([
+      ["/index.html", `<html><head><script src="common.js"></script></head></html>`],
+      ["common.js", `function _0x54b991() { return "test-token"; }`],
+      ["/api/DramaList/Drama/14166", seriesDetail],
+      ["/api/DramaList/Episode/229916", episodeStream],
+    ]);
+    const streams = await scraper.getStreams(
+      {
+        id: "kisskh:14166:1:2:fallback",
+        kisskhId: "14166",
+        title: "River of No Return (2026)",
+        type: "series",
+        season: 1,
+        episode: 2,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams[0]?.name).toBe("L/kisskh");
+    expect(streams[0]?.behaviorHints?.bingeGroup).toBe("L/kisskh");
+  });
+
+  it("lists every deployment source and dedupes identical urls without labels", async () => {
+    const mirrorA = "https://mirror-a.test";
+    const mirrorB = "https://mirror-b.test";
+    const makeStream = (host: string) => ({
+      Video: `//${host}/hls/ep.m3u8`,
+      Video_tmp: "",
+      ThirdParty: null,
+      Type: 1,
+      id: null,
+      dataSaver: null,
+    });
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      const host = url.startsWith(mirrorA) ? "cdn-a.test" : "cdn-b.test";
+      if (url.includes("/index.html")) {
+        return Promise.resolve(
+          `<html><head><script src="common.js"></script></head></html>`,
+        );
+      }
+      if (url.includes("common.js")) {
+        return Promise.resolve(
+          `function _0x54b991() { return "test-token"; }`,
+        );
+      }
+      if (url.includes("/api/DramaList/Drama/14166")) {
+        return Promise.resolve(seriesDetail);
+      }
+      if (url.includes("/api/DramaList/Episode/229837")) {
+        return Promise.resolve(makeStream(host));
+      }
+      return Promise.resolve(null);
+    });
+    const config = { providers: {} } as any;
+    const streams = await scraper.getStreams(
+      {
+        id: "kisskh:multi:14166",
+        kisskhId: "14166",
+        title: "River of No Return (2026)",
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      config,
+    );
+    expect(streams.map((stream) => [stream.name, stream.url])).toEqual([
+      ["L/kisskh", "https://cdn-a.test/hls/ep.m3u8"],
+      ["L/kisskh", "https://cdn-b.test/hls/ep.m3u8"],
+    ]);
   });
 
   it("returns a movie stream for a Type 1 answer too", async () => {
@@ -398,6 +477,48 @@ describe("getStreams", () => {
         kisskhId: "12905",
         title: "Colony (2026)",
         type: "movie",
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams).toHaveLength(1);
+    expect(streams[0]?.url).toBe("https://cdn.test/hls/ep.m3u8");
+  });
+
+  it("falls back to the original title when the display title has no match", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("/api/DramaList/Search")) {
+        const decoded = decodeURIComponent(url);
+        return Promise.resolve(
+          decoded.includes("古乐风华录")
+            ? [
+                {
+                  id: 14166,
+                  title: "古乐风华录",
+                  episodesCount: 3,
+                  thumbnail: "https://img/a.jpg",
+                  label: "",
+                },
+              ]
+            : [],
+        );
+      }
+      const routes: [string, unknown][] = [
+        ...tokenRoutes,
+        ["/api/DramaList/Drama/14166", seriesDetail],
+        ["/api/DramaList/Episode/229837", episodeStream],
+      ];
+      const hit = routes.find(([fragment]) => url.includes(fragment));
+      return Promise.resolve(hit ? hit[1] : null);
+    });
+    const streams = await scraper.getStreams(
+      {
+        id: "tt36596607:1:1",
+        title: "The Melody of Love",
+        originalTitle: "古乐风华录",
+        type: "series",
+        season: 1,
         episode: 1,
       } as any,
       { providers: {} } as any,
@@ -449,5 +570,150 @@ describe("getStreams", () => {
     expect(streams.map((stream) => stream.url)).toEqual([
       "https://cdn.test/hls/ep2.m3u8",
     ]);
+  });
+});
+
+describe("read failover across mirrors", () => {
+  const dead = KISSKH_DEFAULT_MIRRORS[0]!;
+  const live = KISSKH_DEFAULT_MIRRORS[1]!;
+  const config = { providers: {} } as any;
+
+  it("serves catalog, search, meta and subtitles from the next mirror", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.startsWith(dead)) return Promise.resolve(null);
+      if (url.includes("/api/DramaList/List")) return Promise.resolve(catalogFixture);
+      if (url.includes("/api/DramaList/Search")) {
+        return Promise.resolve([
+          {
+            id: 14166,
+            title: "River of No Return (2026)",
+            episodesCount: 3,
+            thumbnail: "https://img/a.jpg",
+            label: "",
+          },
+        ]);
+      }
+      if (url.includes("/api/DramaList/Drama/14166")) {
+        return Promise.resolve(seriesDetail);
+      }
+      if (url.includes("/index.html")) {
+        return Promise.resolve(
+          `<html><head><script src="common.js"></script></head></html>`,
+        );
+      }
+      if (url.includes("common.js")) {
+        return Promise.resolve(
+          `function _0x54b991() { return "test-token"; }`,
+        );
+      }
+      if (url.includes("/api/Sub/229837")) {
+        return Promise.resolve([
+          {
+            src: "https://cdn.test/sub.vtt",
+            label: "English",
+            land: "en",
+            default: true,
+          },
+        ]);
+      }
+      if (url.includes("/api/DramaList/Episode/229837")) {
+        return Promise.resolve(episodeStream);
+      }
+      return Promise.resolve(null);
+    });
+
+    const metas = await scraper.getCatalog(
+      { id: "kisskh.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+      config,
+    );
+    expect(metas.length).toBeGreaterThan(0);
+
+    const search = await scraper.searchCatalog(
+      { type: "series", extra: { search: "River" } } as any,
+      config,
+    );
+    expect(search.map((meta) => meta.id)).toContain("kisskh:14166");
+
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000010",
+        title: "River of No Return (2026)",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      config,
+    );
+    expect(meta?.videos?.map((video) => video.id)).toEqual([
+      "kisskh:14166:1:1",
+      "kisskh:14166:1:2",
+      "kisskh:14166:1:3",
+    ]);
+
+    const subtitles = await scraper.getSubtitles(
+      {
+        id: "kisskh:14166:1:1",
+        kisskhId: "14166",
+        title: "River of No Return (2026)",
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      config,
+    );
+    expect(subtitles).toHaveLength(1);
+    expect(subtitles[0]?.url).toBe("https://cdn.test/sub.vtt");
+
+    const streams = await scraper.getStreams(
+      {
+        id: "kisskh:failover:14166",
+        kisskhId: "14166",
+        title: "River of No Return (2026)",
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      config,
+    );
+    expect(streams.map((stream) => stream.url)).toEqual([
+      "https://cdn.test/hls/ep.m3u8",
+    ]);
+
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.startsWith(dead))).toBe(true);
+    expect(urls.some((url) => url.startsWith(live))).toBe(true);
+  });
+
+  it("keeps detail errors and empty results when every mirror fails", async () => {
+    axiosGet.mockResolvedValue(null);
+    await expect(scraper.getDetail("14166", config)).rejects.toBeInstanceOf(
+      KisskhDetailError,
+    );
+    expect(
+      await scraper.getCatalog(
+        { id: "kisskh.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+        config,
+      ),
+    ).toEqual([]);
+    expect(await scraper.searchContent("River", "series", undefined, undefined, false, config)).toEqual([]);
+  });
+
+  it("continues past a rate-limited mirror and propagates when all are limited", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.startsWith(dead)) return Promise.reject(new RateLimitError(url));
+      if (url.includes("/api/DramaList/Drama/14166")) {
+        return Promise.resolve(seriesDetail);
+      }
+      return Promise.resolve(null);
+    });
+    const detail = await scraper.getDetail("14166", config);
+    expect(detail.id).toBe("14166");
+
+    axiosGet.mockRejectedValue(new RateLimitError("limited"));
+    await expect(scraper.getDetail("14166", config)).rejects.toBeInstanceOf(
+      RateLimitError,
+    );
   });
 });

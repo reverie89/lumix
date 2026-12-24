@@ -402,6 +402,41 @@ describe("syncContentAndProvider", () => {
   });
 });
 
+describe("getDbContent", () => {
+  it("returns the stored originalTitle on the content detail", async () => {
+    const spy = vi
+      .spyOn(ProviderService, "getContentAndProvider")
+      .mockResolvedValue({
+        id: "content-1",
+        title: "The Melody of Love",
+        originalTitle: "古乐风华录",
+        year: 2026,
+        type: "series",
+        imdbId: "tt36596607",
+        tmdbId: "274660",
+        poster: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        providerContent: [],
+      } as any);
+    const content = await ProviderService.getDbContent(
+      "series",
+      { imdbId: "tt36596607" },
+      1,
+    );
+    expect(content).toMatchObject({
+      id: "tt36596607",
+      title: "The Melody of Love",
+      originalTitle: "古乐风华录",
+      year: 2026,
+      type: "series",
+      imdbId: "tt36596607",
+      tmdbId: 274660,
+    });
+    spy.mockRestore();
+  });
+});
+
 describe("resolveProviderDetail", () => {
   const source: ProviderContentSource = {
     provider: Provider.OLE,

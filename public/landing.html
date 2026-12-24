@@ -68,10 +68,18 @@
                      the chips below add back. The sections stack in this order -->
                 <div class="config-group" id="provider-group">
                     <p class="hint config-hint" id="config-hint" role="alert" hidden></p>
+                    <p class="group-title" data-i18n="catalogProviders">Catalog providers</p>
                     <p class="hint" data-i18n="providerOrderHint">Sections below follow this order — it's the catalog order in Stremio</p>
-                    <ol class="order-list" id="provider-order"></ol>
-                    <p class="hint" id="provider-more-label" hidden data-i18n="addProvider">Add provider · tap to add</p>
-                    <div class="chip-grid" id="provider-more"></div>
+                    <ol class="order-list" id="catalog-provider-order"></ol>
+                    <p class="hint" id="catalog-provider-more-label" hidden data-i18n="more">More · tap to add</p>
+                    <div class="chip-grid" id="catalog-provider-more"></div>
+                </div>
+                <div class="config-group" id="stream-only-group">
+                    <p class="group-title" data-i18n="streamOnly">Stream-only</p>
+                    <p class="hint" data-i18n="streamOnlyHint">Adds streams for IMDb/TMDB titles — no catalogs or settings</p>
+                    <ul class="order-list" id="stream-only-order"></ul>
+                    <p class="hint" id="stream-only-more-label" hidden data-i18n="more">More · tap to add</p>
+                    <div class="chip-grid" id="stream-only-more"></div>
                 </div>
 
                 <!-- kisskh section -->

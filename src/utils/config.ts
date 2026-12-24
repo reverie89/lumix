@@ -7,6 +7,7 @@ export enum Provider {
   KISSKH = "kisskh",
   OLE = "ole",
   KUBB = "kubb",
+  MACCMS = "maccms",
 }
 
 export enum Prefix {
@@ -53,8 +54,16 @@ export interface KubbSettings {
   sort: string[];
 }
 
-// One entry per provider tab on the config page
-export type ProviderSettings = KisskhSettings | OleSettings | KubbSettings;
+// Stream-only providers have no user-configurable settings: the provider
+// block's presence means enabled, and their deployment sources come from env.
+export type MaccmsSettings = Record<string, never>;
+
+// One entry per provider block on the config page
+export type ProviderSettings =
+  | KisskhSettings
+  | OleSettings
+  | KubbSettings
+  | MaccmsSettings;
 
 // Page + Stremio display language, picked on the config page before the
 // provider tabs. Legacy configs predate the field and read as "en".

@@ -34,6 +34,53 @@ export function formatStreamFilename(
   return title;
 }
 
+export interface StreamPresentation {
+  name: string;
+  description: string;
+  filename: string;
+  bingeGroup: string;
+}
+
+/**
+ * Live responses and DB replays both render through here: optional source
+ * and variant labels are appended without changing unlabelled rows.
+ */
+export function formatStreamPresentation(opts: {
+  provider: string;
+  displayName: string;
+  title: string;
+  year?: number | undefined;
+  season?: number | undefined;
+  episode?: number | undefined;
+  source?: string | undefined;
+  label?: string | undefined;
+}): StreamPresentation {
+  const source = opts.source?.trim() || undefined;
+  const label = opts.label?.trim() || undefined;
+  const episodeTitle = formatStreamTitle(
+    opts.title,
+    opts.year,
+    opts.season,
+    opts.episode,
+  );
+  const description = label ? `${episodeTitle} · ${label}` : episodeTitle;
+  const filenameParts = [
+    formatStreamFilename(opts.title, opts.year, opts.season, opts.episode),
+    opts.provider,
+    source,
+    label,
+  ].filter((part): part is string => !!part);
+  const groupParts = [opts.displayName];
+  if (source) groupParts.push(source);
+  if (label) groupParts.push(label);
+  return {
+    name: source ?? opts.displayName,
+    description,
+    filename: filenameParts.join("-"),
+    bingeGroup: groupParts.join(":"),
+  };
+}
+
 const YEAR_SYNTAX_REGEX = /\s*\((\d{4})\)\s*/g;
 export function extractTitle(rawTitle: string) {
   let year: number | undefined;
@@ -86,6 +133,35 @@ export function parseOrigin(url: string) {
   return hostname;
 }
 
+/** Normalized source hostname: lowercase, no leading www. */
+export function sourceHostKey(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Kubb deployment sources share one host family across m10./rankv21./static. */
+export function kubbHostKey(url: string): string | null {
+  const host = sourceHostKey(url);
+  return host?.replace(/^(m10|rankv21|static)\./, "") ?? null;
+}
+
+/** Normalized MacCMS API base: host without www, path without trailing /. */
+export function sourceBaseKey(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const port = parsed.port ? `:${parsed.port}` : "";
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${host}${port}${path}${parsed.search}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Upstream year fields degrade to the current year: kisskh carries a
  * release date (pass `new Date(date).getFullYear()`), ole a bare year
@@ -111,22 +187,6 @@ export function safeYear(
 export function isKisskhHost(hostname: string): boolean {
   const labels = hostname.toLowerCase().split(".");
   return labels.length >= 2 && labels[labels.length - 2] === "kisskh";
-}
-
-/** Normalized source hostname: lowercase, no leading www. */
-export function sourceHostKey(url: string): string | null {
-  try {
-    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    return host || null;
-  } catch {
-    return null;
-  }
-}
-
-/** Kubb deployment sources share one host family across m10./rankv21./static. */
-export function kubbHostKey(url: string): string | null {
-  const host = sourceHostKey(url);
-  return host?.replace(/^(m10|rankv21|static)\./, "") ?? null;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { providerSourceUrls } from "../service/source-resolver.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetaDetail } from "@stremio-addon/sdk";
 import {
@@ -8,6 +9,8 @@ import {
   type KubbCert,
 } from "./kubb.js";
 import { Provider } from "../utils/config.js";
+const KUBB_DEFAULT_MIRRORS = providerSourceUrls(Provider.KUBB);
+
 
 const axiosGet = vi.hoisted(() =>
   vi.fn((..._args: unknown[]) => null as unknown),
@@ -61,7 +64,7 @@ const listFixture = {
           {
             key: "nn9OH0QmRgC",
             title: "魅影神捕",
-            image: "https://static.kubb.test/upload/video/a.jpg",
+            image: "https://static.mirror-a.test/upload/video/a.jpg",
             atypeName: "电视剧",
             regional: "大陆",
             year: 2026,
@@ -70,7 +73,7 @@ const listFixture = {
             // VIP-only shelf rows exist upstream; the shelf name gates them
             key: "VIPROW00001",
             title: "付费大片",
-            image: "https://static.kubb.test/upload/video/v.jpg",
+            image: "https://static.mirror-a.test/upload/video/v.jpg",
             atypeName: "午夜版",
             year: 2026,
           },
@@ -93,13 +96,13 @@ const searchFixture = {
             // poster field is imgPath (the list rows use key/image)
             contxt: "SERIESKEY1",
             title: "某剧集",
-            imgPath: "https://static.kubb.test/upload/video/s.jpg",
+            imgPath: "https://static.mirror-a.test/upload/video/s.jpg",
             atypeName: "电视剧",
           },
           {
             contxt: "MOVIEKEY01",
             title: "某电影",
-            imgPath: "https://static.kubb.test/upload/video/m.jpg",
+            imgPath: "https://static.mirror-a.test/upload/video/m.jpg",
             atypeName: "电影",
           },
           {
@@ -124,7 +127,7 @@ const detailFixture = {
         key: "thAxXxmZ8A7",
         title: "恋爱充电中",
         cid: "0,1,4,133",
-        imgPath: "https://static.kubb.test/upload/video/d.jpg",
+        imgPath: "https://static.mirror-a.test/upload/video/d.jpg",
         regional: "韩国",
         post_Year: "2026",
         contxt: "简介内容",
@@ -201,7 +204,7 @@ beforeEach(() => {
 
 describe("kubbSignature", () => {
   it("matches the live API for a known query", () => {
-    // The page cert captured below was accepted by m10.kubb.tv (a wrong
+    // The page cert captured below was accepted by a live kubb host (a wrong
     // signature answers 用户签名错误)
     expect(
       kubbSignature(
@@ -262,7 +265,7 @@ describe("page cert lifecycle", () => {
   it("fetches the page cert once for consecutive signed calls", async () => {
     const fresh = new KubbScraper(Provider.KUBB);
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["api/list/Search", emptyList],
     ]);
     const args = [
@@ -272,7 +275,7 @@ describe("page cert lifecycle", () => {
     await fresh.getCatalog(args[0], args[1]);
     await fresh.getCatalog(args[0], args[1]);
     const pageCalls = axiosGet.mock.calls.filter(([url]) =>
-      String(url).includes("www.kubb.test"),
+      String(url).includes("www.mirror-a.test"),
     );
     expect(pageCalls).toHaveLength(1);
   });
@@ -284,7 +287,7 @@ describe("page cert lifecycle", () => {
     const apiUrls: string[] = [];
     axiosGet.mockImplementation((...args: unknown[]) => {
       const url = String(args[0]);
-      if (url.includes("www.kubb.test")) {
+      if (url.includes("www.mirror-a.test")) {
         pageFetches += 1;
         return Promise.resolve(pageFetches === 1 ? pageHtml : rotatedHtml);
       }
@@ -311,32 +314,32 @@ describe("page cert lifecycle", () => {
 
 describe("kubbFamily", () => {
   it("derives the API hosts from a family root", () => {
-    expect(kubbFamily("https://kubb.test")).toEqual({
-      api: "https://m10.kubb.test",
-      rank: "https://rankv21.kubb.test",
-      image: "https://static.kubb.test",
-      site: "https://www.kubb.test/",
+    expect(kubbFamily("https://mirror-a.test")).toEqual({
+      api: "https://m10.mirror-a.test",
+      rank: "https://rankv21.mirror-a.test",
+      image: "https://static.mirror-a.test",
+      site: "https://www.mirror-a.test/",
     });
-    expect(kubbFamily("https://kubb2.test/")?.api).toBe("https://m10.kubb2.test");
+    expect(kubbFamily("https://mirror-c.test/")?.api).toBe("https://m10.mirror-c.test");
   });
 
   it("accepts a subdomain pick and strips the prefix", () => {
-    expect(kubbFamily("https://m10.kubb.test")?.api).toBe("https://m10.kubb.test");
-    expect(kubbFamily("https://rankv21.kubb2.test")?.api).toBe(
-      "https://m10.kubb2.test",
+    expect(kubbFamily("https://m10.mirror-a.test")?.api).toBe("https://m10.mirror-a.test");
+    expect(kubbFamily("https://rankv21.mirror-c.test")?.api).toBe(
+      "https://m10.mirror-c.test",
     );
   });
 
   it("rejects non-URLs and non-http(s) schemes", () => {
     expect(kubbFamily("not a url")).toBeNull();
-    expect(kubbFamily("ftp://kubb.test")).toBeNull();
+    expect(kubbFamily("ftp://mirror-a.test")).toBeNull();
   });
 });
 
 describe("getCatalog", () => {
   it("maps list rows to previews against the selected family", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["api/list/Search", listFixture],
     ]);
     const metas = await scraper.getCatalog(
@@ -354,13 +357,12 @@ describe("getCatalog", () => {
       id: "kubb:nn9OH0QmRgC",
       name: "魅影神捕",
       type: "series",
-      poster: "https://static.kubb.test/upload/video/a.jpg",
+      poster: "https://static.mirror-a.test/upload/video/a.jpg",
     });
     const url = (axiosGet.mock.calls[1]?.[0] ?? "") as string;
-    // The catalog walks the synthetic deployment source fixture; the
-    // page-cert fetch precedes it
+    // The catalog walks the synthetic deployment source fixture.
     expect(url).toContain(
-      "https://m10.kubb.test/api/list/Search?cinema=1&page=1&size=16&orderby=0&desc=1&cid=0,1,4",
+      "https://m10.mirror-a.test/api/list/Search?cinema=1&page=1&size=16&orderby=0&desc=1&cid=0,1,4",
     );
     expect(url).toMatch(/&vv=[0-9a-f]{32}&pub=[A-Za-z0-9]+$/);
   });
@@ -374,7 +376,7 @@ describe("getCatalog", () => {
       ["kubb.series.Popular", "&orderby=1"],
     ] as const) {
       routeAxios([
-        ["www.kubb.test", pageHtml],
+        ["www.mirror-a.test", pageHtml],
         ["api/list/Search", listFixture],
       ]);
       axiosGet.mockClear();
@@ -391,7 +393,7 @@ describe("getCatalog", () => {
 
   it("returns empty on a plain api error envelope without retrying", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       [
         "api/list/Search",
         { data: { code: 1, msg: "参数错误", info: [] } },
@@ -402,8 +404,14 @@ describe("getCatalog", () => {
       { providers: {} } as any,
     );
     expect(metas).toEqual([]);
-    // One page fetch + one api call: non-signature errors don't re-sign
-    expect(axiosGet).toHaveBeenCalledTimes(2);
+    // One page + api call on the first family, then the next family's page
+    // lacks a cert: non-signature errors don't re-sign or retry the call
+    expect(axiosGet).toHaveBeenCalledTimes(3);
+    expect(
+      axiosGet.mock.calls.filter(([url]) =>
+        String(url).includes("api/list/Search"),
+      ),
+    ).toHaveLength(1);
   });
 });
 
@@ -421,7 +429,7 @@ describe("searchCatalog", () => {
     );
     expect(movies.map((meta) => meta.id)).toEqual(["kubb:MOVIEKEY01"]);
     const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
-    expect(url).toContain("https://rankv21.kubb.test/v3/list/briefsearch?");
+    expect(url).toContain("https://rankv21.mirror-a.test/v3/list/briefsearch?");
     expect(url).toContain("tags=%E6%9F%90");
     expect(url).not.toContain("vv=");
   });
@@ -430,7 +438,7 @@ describe("searchCatalog", () => {
 describe("getMeta", () => {
   it("builds videos from the free episodes of the playlist", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
     ]);
@@ -450,7 +458,7 @@ describe("getMeta", () => {
       id: "kubb:thAxXxmZ8A7",
       name: "恋爱充电中",
       country: "韩国",
-      poster: "https://static.kubb.test/upload/video/d.jpg",
+      poster: "https://static.mirror-a.test/upload/video/d.jpg",
     });
     // The vip entry is not an episode
     expect(meta?.videos?.map((video) => video.episode)).toEqual([1, 2]);
@@ -468,7 +476,7 @@ describe("getMeta", () => {
 describe("getMeta title resolution", () => {
   it("resolves an imdb content id through title search when kubbId is absent", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["briefsearch", searchFixture],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
@@ -497,7 +505,7 @@ describe("getMeta title resolution", () => {
     routeAxios([
       ["briefsearch", { data: { code: 0, msg: "", info: [] } }],
     ]);
-    const meta = scraper.getMeta(
+    const meta = await scraper.getMeta(
       {
         id: "tt99000006",
         title: "Missing Show",
@@ -507,7 +515,7 @@ describe("getMeta title resolution", () => {
       "series",
       { providers: {} } as any,
     );
-    await expect(meta).rejects.toThrow();
+    expect(meta).toBeNull();
     const urls = axiosGet.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes("/v3/video/detail"))).toBe(false);
   });
@@ -516,7 +524,7 @@ describe("getMeta title resolution", () => {
 describe("getStreams", () => {
   it("resolves the episode key and returns the hls path", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       ["/v3/video/play", playFixture],
@@ -537,6 +545,7 @@ describe("getStreams", () => {
     // The stream row keeps the signed url; the db row persists it clean
     // (cleanUrl strips the query, one row per upstream asset)
     expect(streams[0]?.url).toBe("https://cdn.test/ep1/chunklist.m3u8?vhash=x");
+    expect(streams[0]?.name).toBe("L/酷播");
     expect(streams[0]?.description).toBe("S01E02");
     const playUrl = (axiosGet.mock.calls[3]?.[0] ?? "") as string;
     // The play call takes the requested episode's key
@@ -553,9 +562,66 @@ describe("getStreams", () => {
     ]);
   });
 
+  it("lists every configured host family and dedupes identical urls", async () => {
+    const familyA = "https://www.mirror-a.test";
+    const familyB = "https://www.mirror-b.test";
+    const playWith = (url: string) => ({
+      data: {
+        code: 0,
+        msg: "",
+        info: [
+          {
+            flvPathList: [{ isHls: true, result: url }],
+          },
+        ],
+      },
+    });
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes(familyA) || url.includes(familyB)) {
+        return Promise.resolve(pageHtml);
+      }
+      if (url.includes("briefsearch")) {
+        return Promise.resolve(searchFixture);
+      }
+      if (url.includes("/v3/video/detail")) {
+        return Promise.resolve(detailFixture);
+      }
+      if (url.includes("languagesplaylist")) {
+        return Promise.resolve(playlistFixture);
+      }
+      if (url.includes("/v3/video/play")) {
+        return Promise.resolve(
+          playWith(
+            url.includes("m10.mirror-a.test")
+              ? "https://cdn-a.test/ep2/chunklist.m3u8"
+              : "https://cdn-b.test/ep2/chunklist.m3u8",
+          ),
+        );
+      }
+      return Promise.resolve(null);
+    });
+    const streams = await scraper.getStreams(
+      {
+        id: "thAxXxmZ8A7:1:2:multi",
+        kubbId: "thAxXxmZ8A7",
+        title: "恋爱充电中",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 2,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams.map((stream) => [stream.name, stream.url])).toEqual([
+      ["L/酷播", "https://cdn-a.test/ep2/chunklist.m3u8"],
+      ["L/酷播", "https://cdn-b.test/ep2/chunklist.m3u8"],
+    ]);
+  });
+
   it("falls back to the last free episode when the number is out of range", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       ["/v3/video/play", playFixture],
@@ -580,7 +646,7 @@ describe("getStreams", () => {
 
   it("returns no stream when the play response carries only ads", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
       [
@@ -613,7 +679,7 @@ describe("getStreams", () => {
 
   it("searches the title and streams only the row that matches it", async () => {
     routeAxios([
-      ["www.kubb.test", pageHtml],
+      ["www.mirror-a.test", pageHtml],
       ["briefsearch", searchFixture],
       ["/v3/video/detail", detailFixture],
       ["languagesplaylist", playlistFixture],
@@ -636,6 +702,62 @@ describe("getStreams", () => {
     // detail lookup (play itself takes the episode's key)
     const detailUrl = (axiosGet.mock.calls[2]?.[0] ?? "") as string;
     expect(detailUrl).toContain("/v3/video/detail?cinema=1&device=1&player=CkPlayer&tech=HLS&country=US&lang=cns&v=1&id=SERIESKEY1&");
+  });
+
+  it("matches a localized original title against its own search rows", async () => {
+    const brief = (title: string, key: string) => ({
+      data: {
+        code: 0,
+        msg: "",
+        info: [
+          {
+            recordcount: 1,
+            result: [
+              {
+                contxt: key,
+                title,
+                imgPath: "https://static.mirror-a.test/upload/video/s.jpg",
+                atypeName: "电视剧",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("www.mirror-a.test")) return Promise.resolve(pageHtml);
+      if (url.includes("briefsearch")) {
+        const decoded = decodeURIComponent(url);
+        return Promise.resolve(
+          decoded.includes("古乐风华录")
+            ? brief("古乐风华录", "SERIESTEST1")
+            : brief("Love Songs Love Series 亲密朋友", "WRONGKEY01"),
+        );
+      }
+      if (url.includes("/v3/video/detail")) return Promise.resolve(detailFixture);
+      if (url.includes("languagesplaylist"))
+        return Promise.resolve(playlistFixture);
+      if (url.includes("/v3/video/play")) return Promise.resolve(playFixture);
+      return Promise.resolve(null);
+    });
+    const streams = await scraper.getStreams(
+      {
+        id: "tt36596607:1:1",
+        title: "The Melody of Love",
+        originalTitle: "古乐风华录",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams).toHaveLength(1);
+    const detailCall = axiosGet.mock.calls.find(([url]) =>
+      String(url).includes("/v3/video/detail"),
+    );
+    expect(String(detailCall?.[0])).toContain("id=SERIESTEST1");
   });
 
   it("streams nothing when no search row matches the requested title", async () => {
@@ -667,5 +789,135 @@ describe("getDetail", () => {
     await expect(scraper.getDetail("../etc")).rejects.toMatchObject({
       name: "[KUBB] Detail Error",
     });
+  });
+});
+
+describe("read failover across host families", () => {
+  const dead = KUBB_DEFAULT_MIRRORS[0]!;
+  const live = KUBB_DEFAULT_MIRRORS[1]!;
+  const config = { providers: {} } as any;
+
+  it("serves catalog, search and meta from the next family", async () => {
+    const detailWithRelativeImage = {
+      ...detailFixture,
+      data: {
+        ...detailFixture.data,
+        info: [
+          {
+            ...detailFixture.data.info[0],
+            imgPath: "upload/video/d.jpg",
+          },
+        ],
+      },
+    };
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("mirror-a.test")) return Promise.resolve(null);
+      if (url.includes("www.mirror-b.test")) return Promise.resolve(pageHtml);
+      if (url.includes("api/list/Search")) return Promise.resolve(listFixture);
+      if (url.includes("briefsearch")) return Promise.resolve(searchFixture);
+      if (url.includes("/v3/video/detail")) {
+        return Promise.resolve(detailWithRelativeImage);
+      }
+      if (url.includes("languagesplaylist")) {
+        return Promise.resolve(playlistFixture);
+      }
+      return Promise.resolve(null);
+    });
+
+    const catalog = await scraper.getCatalog(
+      { id: "kubb.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+      config,
+    );
+    expect(catalog.map((meta) => meta.id)).toEqual([
+      "kubb:nn9OH0QmRgC",
+      "kubb:VIPROW00001",
+    ]);
+
+    const search = await scraper.searchCatalog(
+      { type: "series", extra: { search: "某" } } as any,
+      config,
+    );
+    expect(search.map((meta) => meta.id)).toEqual(["kubb:SERIESKEY1"]);
+
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000030",
+        kubbId: "thAxXxmZ8A7",
+        title: "恋爱充电中",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      config,
+    );
+    expect(meta?.id).toBe("kubb:thAxXxmZ8A7");
+    expect(meta?.poster).toBe(
+      "https://static.mirror-b.test/upload/video/d.jpg",
+    );
+    expect(meta?.videos?.map((video) => video.id)).toEqual([
+      "kubb:thAxXxmZ8A7:1:1",
+      "kubb:thAxXxmZ8A7:1:2",
+    ]);
+
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("mirror-a.test"))).toBe(true);
+    expect(urls.some((url) => url.includes("mirror-b.test"))).toBe(true);
+  });
+
+  it("refreshes each family's cert once before moving to the next family", async () => {
+    const familyA = "https://mirror-a.test";
+    const familyB = "https://mirror-b.test";
+    let aPages = 0;
+    let aApis = 0;
+    let bPages = 0;
+    let bApis = 0;
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("www.mirror-a.test")) {
+        aPages++;
+        return Promise.resolve(pageHtml);
+      }
+      if (url.includes("m10.mirror-a.test")) {
+        aApis++;
+        return Promise.resolve({
+          data: { code: 1, msg: "用户签名错误", info: [] },
+        });
+      }
+      if (url.includes("www.mirror-b.test")) {
+        bPages++;
+        return Promise.resolve(pageHtml);
+      }
+      if (url.includes("m10.mirror-b.test")) {
+        bApis++;
+        return Promise.resolve(listFixture);
+      }
+      return Promise.resolve(null);
+    });
+
+    const metas = await scraper.getCatalog(
+      { id: "kubb.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+      { providers: {} } as any,
+    );
+    expect(metas).toHaveLength(2);
+    expect({ aPages, aApis, bPages, bApis }).toEqual({
+      aPages: 2,
+      aApis: 2,
+      bPages: 1,
+      bApis: 1,
+    });
+  });
+
+  it("keeps detail errors and empty results when every family fails", async () => {
+    axiosGet.mockResolvedValue(null);
+    await expect(scraper.getDetail("thAxXxmZ8A7", config)).rejects.toMatchObject({
+      name: "[KUBB] Detail Error",
+    });
+    expect(
+      await scraper.getCatalog(
+        { id: "kubb.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+        config,
+      ),
+    ).toEqual([]);
   });
 });

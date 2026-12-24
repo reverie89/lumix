@@ -28,16 +28,7 @@ export interface ScoredMatch<T> {
   tokenScore: number;
 }
 
-/**
- * Loop through all search terms and find the best fit, scores included —
- * callers comparing matches across surfaces (tv vs movie) need them.
- */
-export function bestMatch<T extends Search>(
-  results: T[],
-  title: string,
-  year?: number,
-  season?: number,
-): ScoredMatch<T> {
+function createTitleFuse<T extends Search>(results: T[]) {
   const options: IFuseOptions<SearchItem<T>> = {
     keys: ["normalizedTitle"],
     includeScore: true,
@@ -51,12 +42,24 @@ export function bestMatch<T extends Search>(
     shouldSort: true,
     findAllMatches: false,
   };
-
   const searchList: SearchItem<T>[] = results.map((originalItem) => ({
     original: originalItem,
     normalizedTitle: normalize(originalItem.title),
   }));
-  const fuse = new Fuse(searchList, options);
+  return new Fuse(searchList, options);
+}
+
+/**
+ * Loop through all search terms and find the best fit, scores included —
+ * callers comparing matches across surfaces (tv vs movie) need them.
+ */
+export function bestMatch<T extends Search>(
+  results: T[],
+  title: string,
+  year?: number,
+  season?: number,
+): ScoredMatch<T> {
+  const fuse = createTitleFuse(results);
 
   const searchTitles = createSearchList(title, season, year);
 
@@ -110,6 +113,59 @@ export function matchTitle<T extends Search>(
   season?: number,
 ): T[] {
   return [bestMatch(results, title, year, season).item];
+}
+
+/**
+ * Every result that passes the same Fuse and token-score gates as bestMatch
+ * for the title (and its search-term variants), preserving upstream order.
+ */
+export function matchTitles<T extends Search>(
+  results: T[],
+  title: string,
+  year?: number,
+  season?: number,
+): T[] {
+  if (results.length === 0) return [];
+  const fuse = createTitleFuse(results);
+  const indexByOriginal = new Map<T, number>();
+  results.forEach((item, index) => indexByOriginal.set(item, index));
+  const matched = new Set<number>();
+  for (const query of createSearchList(title, season, year)) {
+    const normalizedQuery = normalize(query);
+    for (const candidate of fuse.search(normalizedQuery)) {
+      const normalizedTitle = candidate.item.normalizedTitle;
+      const tokenScore = token_sort_ratio(normalizedQuery, normalizedTitle);
+      if (tokenScore <= ENV.MIN_MATCHING_SCORE) continue;
+      const index = indexByOriginal.get(candidate.item.original);
+      if (index !== undefined) matched.add(index);
+    }
+  }
+  return results.filter((_, index) => matched.has(index));
+}
+
+/**
+ * Search once per title alias and match each query against its own rows.
+ * Alias misses (FuseError/MatchingError) continue to the next alias; any
+ * other failure propagates so mirror failover and rate limits still see it.
+ */
+export async function findTitleMatch<T extends Search>(
+  titles: string[],
+  search: (title: string) => Promise<T[]>,
+  year?: number,
+  season?: number,
+): Promise<T | null> {
+  for (const title of titles) {
+    try {
+      const results = await search(title);
+      if (results.length === 0) continue;
+      return matchTitle(results, title, year, season)[0] ?? null;
+    } catch (error) {
+      if (!(error instanceof FuseError) && !(error instanceof MatchingError)) {
+        throw error;
+      }
+    }
+  }
+  return null;
 }
 
 function createSearchList(rawTitle: string, season?: number, year?: number) {

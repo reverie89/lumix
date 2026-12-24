@@ -208,11 +208,11 @@ export function normalizeKisskhTiers(settings: KisskhTiers): NormalizedKisskhTie
 }
 
 /**
- * Hosts the /subtitle proxy may fetch statically: kisskh mirrors plus
- * kisskh's own CDN (subtitle/stream files live there, not on the mirrors).
- * Mirrors on other hosts are allowed per config — those are admitted at
- * runtime via the seen-subtitle-origin registry in kisskh.ts. Anything else
- * is rejected so the route cannot be used as a proxy for arbitrary hosts.
+ * Hosts the /subtitle proxy may fetch statically: kisskh deployment sources
+ * plus kisskh's own CDN (subtitle/stream files live there, not on the API
+ * sources). Other hosts are admitted at runtime via the seen-subtitle-origin
+ * registry in kisskh.ts. Anything else is rejected so the route cannot be
+ * used as a proxy for arbitrary hosts.
  */
 export function isSubtitleSourceHost(hostname: string): boolean {
   const host = hostname.toLowerCase();

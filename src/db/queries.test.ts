@@ -61,13 +61,34 @@ describe("upsertContent", () => {
     const row = await getContentByTmdb("987005", "series");
     expect(row?.poster).toBeNull();
   });
+
+  it("persists originalTitle and preserves it when an update omits it", async () => {
+    await upsertContent(uuidv7(), {
+      ...tmdbContent(987006),
+      originalTitle: "古乐风华录",
+    });
+    expect((await getContentByTmdb("987006", "series"))?.originalTitle).toBe(
+      "古乐风华录",
+    );
+    await upsertContent(uuidv7(), tmdbContent(987006));
+    expect((await getContentByTmdb("987006", "series"))?.originalTitle).toBe(
+      "古乐风华录",
+    );
+    await upsertContent(uuidv7(), {
+      ...tmdbContent(987006),
+      originalTitle: "新原名",
+    });
+    expect((await getContentByTmdb("987006", "series"))?.originalTitle).toBe(
+      "新原名",
+    );
+  });
 });
 
 describe("upsertStream", () => {
   it("conflicts on url across re-scrapes with fresh uuids", async () => {
     const providerContentId = "kisskh:987002";
     await upsertProviderContent(providerContentRow("987002", "Test Stream"));
-    const url = "https://cdn.kisskh.test/video987002.mp4";
+    const url = "https://cdn.test/video987002.mp4";
     const row = {
       id: uuidv7(),
       providerContentId,
@@ -86,6 +107,36 @@ describe("upsertStream", () => {
     expect(rows?.length).toBe(1);
     expect(rows?.[0]?.stream.ttl).toBe(2000);
   });
+
+  it("stores source and variant labels with the stream row", async () => {
+    const providerContentId = "maccms:tt33057229";
+    await upsertProviderContent({
+      id: providerContentId,
+      contentId: null,
+      provider: "maccms",
+      externalId: "tt33057229",
+      title: "巨塔之后",
+      year: 2025,
+    });
+    const url = "https://cdn.test/20250827/SBk7BEnE/index.m3u8";
+    await upsertStream([
+      {
+        id: uuidv7(),
+        providerContentId,
+        provider: "maccms",
+        externalId: "tt33057229",
+        source: "A",
+        label: "国语",
+        season: "1",
+        episode: "1",
+        url,
+        ttl: 1000,
+      },
+    ]);
+    const rows = await getStreamsJoinProvider(providerContentId, 1, 1);
+    expect(rows?.[0]?.stream.source).toBe("A");
+    expect(rows?.[0]?.stream.label).toBe("国语");
+  });
 });
 
 describe("upsertSubtitles", () => {
@@ -97,7 +148,7 @@ describe("upsertSubtitles", () => {
     const row = {
       id: uuidv7(),
       providerContentId,
-      url: "https://cdn.kisskh.test/sub.txt",
+      url: "https://cdn.test/sub.txt",
       lang: "eng",
       season: "1",
       episode: "1",
@@ -105,11 +156,11 @@ describe("upsertSubtitles", () => {
     };
     await upsertSubtitles([row]);
     await upsertSubtitles([
-      { ...row, id: uuidv7(), url: "https://cdn.kisskh.test/sub-v2.txt" },
+      { ...row, id: uuidv7(), url: "https://cdn.test/sub-v2.txt" },
     ]);
     const subs = await getSubtitlesJoinProvider(providerContentId, 1, 1);
     expect(subs?.length).toBe(1);
-    expect(subs?.[0]?.subtitle.url).toBe("https://cdn.kisskh.test/sub-v2.txt");
+    expect(subs?.[0]?.subtitle.url).toBe("https://cdn.test/sub-v2.txt");
   });
 });
 
@@ -117,7 +168,7 @@ describe("pruneExpiredRows", () => {
   it("deletes rows whose ttl has passed and keeps fresh ones", async () => {
     const providerContentId = "kisskh:987004";
     await upsertProviderContent(providerContentRow("987004", "Test Prune"));
-    const url = (n: string) => `https://cdn.kisskh.test/prune-${n}.mp4`;
+    const url = (n: string) => `https://cdn.test/prune-${n}.mp4`;
     const base = {
       providerContentId,
       provider: "kisskh",

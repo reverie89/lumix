@@ -98,6 +98,10 @@ const STRINGS = {
     provider: "Provider",
     providerOrderHint:
       "Sections below follow this order — it's the catalog order in Stremio",
+    catalogProviders: "Catalog providers",
+    streamOnly: "Stream-only",
+    streamOnlyHint:
+      "Adds streams for IMDb/TMDB titles — no catalogs or settings",
     sourcesWarningTitle: "Source configuration problem",
     sourcesMissing:
       "The source configuration file is missing. Fix it and restart the server; catalogs and streams will stay empty until then.",
@@ -163,6 +167,9 @@ const STRINGS = {
     languageHint: "应用于本页面及 Stremio 中的目录",
     provider: "内容源",
     providerOrderHint: "下方分区按此顺序排列 — 也是 Stremio 中的目录顺序",
+    catalogProviders: "目录内容源",
+    streamOnly: "仅提供播放源",
+    streamOnlyHint: "为 IMDb/TMDB 条目添加播放源 — 不添加目录或设置",
     sourcesWarningTitle: "源配置问题",
     sourcesMissing:
       "缺少源配置文件。请修复后重启服务器；在此之前目录与播放源将为空。",
@@ -251,6 +258,7 @@ function applyLanguage() {
     t("tagline") + (TMDB_CREDIT[language] ?? "");
   // Ordered rows and add-chips carry labels and aria-labels of their own
   providerOrder.render();
+  renderStreamOnly();
   renderProviderMore();
   for (const provider of PROVIDERS) {
     for (const tier of PROVIDER_TIERS[provider]) {
@@ -265,12 +273,15 @@ const form = document.getElementById("configureForm");
 // One provider entry: its optional panel and tier fieldsets. A new catalog
 // provider adds a PROVIDERS entry + panel; stream-only providers live only
 // in the provider list because their deployment sources are not editable.
-const PROVIDERS = ["kisskh", "ole", "kubb"];
-const PANEL_PROVIDERS = ["kisskh", "ole", "kubb"];
+const CATALOG_PROVIDERS = ["kisskh", "ole", "kubb"];
+const STREAM_ONLY_PROVIDERS = ["maccms"];
+const PROVIDERS = [...CATALOG_PROVIDERS, ...STREAM_ONLY_PROVIDERS];
+const PANEL_PROVIDERS = CATALOG_PROVIDERS;
 const PROVIDER_TIERS = {
   kisskh: ["type", "region", "status", "update"],
   ole: ["type", "region", "update"],
   kubb: ["type", "region", "year", "quality", "sort"],
+  maccms: [],
 };
 
 // Tier options in canonical order. Values are the server's option names (the
@@ -416,6 +427,7 @@ const PROVIDER_LABELS = {
   kisskh: "kisskh",
   ole: "欧乐",
   kubb: "酷播",
+  maccms: "MacCMS",
 };
 
 function renderSourcesWarning() {
@@ -454,12 +466,13 @@ function renderSourcesWarning() {
   box.hidden = false;
 }
 
-// all three providers start enabled on a fresh page (kisskh, 欧乐, 酷播);
-// the ✕ and the chips remove and re-add each one
+// all four providers start enabled on a fresh page (kisskh, 欧乐, 酷播,
+// MacCMS); the ✕ and the chips remove and re-add each one
 const FRESH_ENABLED = {
   kisskh: true,
   ole: true,
   kubb: true,
+  maccms: true,
 };
 
 function el(tag, className) {
@@ -644,17 +657,51 @@ const tierWidgets = Object.fromEntries(
   ]),
 );
 
-// Provider order: the added providers, top to bottom. A row's ✕ removes its
-// provider from the page and the config; the chip grid under the list adds
-// one back. The sections stack in this order and the config carries it as
-// the catalog order Stremio displays.
+// Catalog provider order: the added catalog providers, top to bottom. A
+// row's ✕ removes its provider from the page and the config; the chip grid
+// under the list adds one back. The sections stack in this order and the
+// config carries it as the catalog order Stremio displays.
 const providerOrder = createOrderedList({
-  listEl: document.getElementById("provider-order"),
+  listEl: document.getElementById("catalog-provider-order"),
   labelOf: (name) => PROVIDER_LABELS[name] ?? name,
   onChange: () => {
     syncProviderSections();
     updateManifestUrl();
   },
+});
+
+let streamOnlyProviders = [];
+
+function renderStreamOnly() {
+  const list = document.getElementById("stream-only-order");
+  list.replaceChildren(
+    ...streamOnlyProviders.map((provider) => {
+      const label = PROVIDER_LABELS[provider] ?? provider;
+      const row = el("li", "order-row");
+      row.dataset.value = provider;
+      const name = el("span", "order-name");
+      name.textContent = label;
+      const remove = el("button", "order-btn");
+      remove.type = "button";
+      remove.textContent = "✕";
+      remove.setAttribute("aria-label", t("remove")(label));
+      remove.dataset.action = "remove";
+      remove.dataset.value = provider;
+      row.append(name, remove);
+      return row;
+    }),
+  );
+}
+
+document.getElementById("stream-only-order").addEventListener("click", (e) => {
+  const btn = e.target.closest('[data-action="remove"]');
+  if (!btn) return;
+  streamOnlyProviders = streamOnlyProviders.filter(
+    (provider) => provider !== btn.dataset.value,
+  );
+  renderStreamOnly();
+  renderProviderMore();
+  updateManifestUrl();
 });
 
 // Tier groups are reorderable within their provider section — the fieldset
@@ -730,9 +777,11 @@ document.querySelectorAll(".provider-section").forEach((panel) => {
   });
 });
 
-// A provider is configured exactly when it sits in the provider-order list;
-// anything not in the list is hidden and left out of the config entirely
-const isEnabled = (provider) => providerOrder.values.includes(provider);
+// A provider is configured exactly when it sits in its enabled group;
+// anything not in a list is hidden and left out of the config entirely
+const isEnabled = (provider) =>
+  providerOrder.values.includes(provider) ||
+  streamOnlyProviders.includes(provider);
 
 // A provider appears on the page exactly when it sits in the list:
 // syncProviderSections hides the removed ones and stacks the added ones in
@@ -753,14 +802,11 @@ function syncProviderSections() {
   renderProviderMore();
 }
 
-// Providers missing from the list sit below it as tap-to-add chips; the
-// grid hides once every provider is added
-function renderProviderMore() {
-  const moreLabel = document.getElementById("provider-more-label");
-  const more = document.getElementById("provider-more");
-  const remaining = PROVIDERS.filter(
-    (provider) => !providerOrder.values.includes(provider),
-  );
+// Providers missing from either group sit below it as tap-to-add chips; each
+// grid hides once its group has every provider.
+function renderProviderChips(moreId, labelId, remaining) {
+  const moreLabel = document.getElementById(labelId);
+  const more = document.getElementById(moreId);
   moreLabel.hidden = remaining.length === 0;
   more.hidden = remaining.length === 0;
   more.replaceChildren(
@@ -778,24 +824,51 @@ function renderProviderMore() {
   );
 }
 
+function renderProviderMore() {
+  renderProviderChips(
+    "catalog-provider-more",
+    "catalog-provider-more-label",
+    CATALOG_PROVIDERS.filter(
+      (provider) => !providerOrder.values.includes(provider),
+    ),
+  );
+  renderProviderChips(
+    "stream-only-more",
+    "stream-only-more-label",
+    STREAM_ONLY_PROVIDERS.filter(
+      (provider) => !streamOnlyProviders.includes(provider),
+    ),
+  );
+}
+
 // Adding a provider shows its section with the same selection a fresh page
 // shows (the server's default tier picks) unless it still carries picks from
 // an earlier add — removal keeps them
 function addProvider(provider) {
-  if (providerOrder.values.includes(provider)) return;
-  seedProviderDefaults(provider);
-  providerOrder.setValues([...providerOrder.values, provider]);
-  providerOrder.render();
-  syncProviderSections();
+  if (isEnabled(provider)) return;
+  if (CATALOG_PROVIDERS.includes(provider)) {
+    seedProviderDefaults(provider);
+    providerOrder.setValues([...providerOrder.values, provider]);
+    providerOrder.render();
+    syncProviderSections();
+  } else if (STREAM_ONLY_PROVIDERS.includes(provider)) {
+    streamOnlyProviders = [...streamOnlyProviders, provider];
+    renderStreamOnly();
+    renderProviderMore();
+  } else {
+    return;
+  }
   updateManifestUrl();
 }
 
 // Add-chip wiring (seeding must run before the url refresh in addProvider)
-document.getElementById("provider-more").addEventListener("click", (e) => {
-  const chip = e.target.closest(".chip");
-  if (!chip || !chip.dataset.value) return;
-  addProvider(chip.dataset.value);
-});
+for (const id of ["catalog-provider-more", "stream-only-more"]) {
+  document.getElementById(id).addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip || !chip.dataset.value) return;
+    addProvider(chip.dataset.value);
+  });
+}
 
 // Adding a provider seeds only the empty widgets, so a re-add restores the
 // picks it carried before removal
@@ -889,7 +962,7 @@ function updateManifestUrl() {
 
   const configJson = JSON.stringify({
     language,
-    order: providerOrder.values,
+    order: [...providerOrder.values, ...streamOnlyProviders],
     providers,
   });
   const configBase64 = encodeConfig(configJson);
@@ -940,16 +1013,35 @@ document.addEventListener("DOMContentLoaded", () => {
           )
         : PROVIDERS.filter((name) => FRESH_ENABLED[name]),
     );
-    const namedProviders = [
-      ...new Set(savedOrder.filter((name) => enabledSet.has(name))),
+    const namedCatalog = [
+      ...new Set(
+        savedOrder.filter(
+          (name) => enabledSet.has(name) && CATALOG_PROVIDERS.includes(name),
+        ),
+      ),
     ];
-    for (const name of PROVIDERS) {
-      if (enabledSet.has(name) && !namedProviders.includes(name)) {
-        namedProviders.push(name);
+    for (const name of CATALOG_PROVIDERS) {
+      if (enabledSet.has(name) && !namedCatalog.includes(name)) {
+        namedCatalog.push(name);
       }
     }
-    providerOrder.setValues(namedProviders);
+    const namedStreamOnly = [
+      ...new Set(
+        savedOrder.filter(
+          (name) =>
+            enabledSet.has(name) && STREAM_ONLY_PROVIDERS.includes(name),
+        ),
+      ),
+    ];
+    for (const name of STREAM_ONLY_PROVIDERS) {
+      if (enabledSet.has(name) && !namedStreamOnly.includes(name)) {
+        namedStreamOnly.push(name);
+      }
+    }
+    providerOrder.setValues(namedCatalog);
     providerOrder.render();
+    streamOnlyProviders = namedStreamOnly;
+    renderStreamOnly();
     syncProviderSections();
 
     for (const provider of PROVIDERS) {

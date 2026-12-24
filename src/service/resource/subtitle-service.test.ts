@@ -11,7 +11,7 @@ const row = (overrides: {
     subtitle: {
       updatedAt: overrides.updatedAt ?? new Date(),
       ttl: overrides.ttl ?? 60 * 60 * 1000,
-      url: overrides.url ?? "https://cdn.kisskh.test/sub.en.srt?v=abc",
+      url: overrides.url ?? "https://cdn.test/sub.en.srt?v=abc",
       lang: overrides.lang ?? "eng",
     },
     provider_content: { provider: "kisskh" },
@@ -34,9 +34,9 @@ describe("toSubtitle", () => {
   it("keeps the raw upstream url (the handler layer renders the proxy url)", () => {
     const track = toSubtitle(
       "kisskh:1",
-      row({ url: "https://cdn.kisskh.test/sub.en.srt?v=abc" }),
+      row({ url: "https://cdn.test/sub.en.srt?v=abc" }),
     );
-    expect(track?.url).toBe("https://cdn.kisskh.test/sub.en.srt?v=abc");
+    expect(track?.url).toBe("https://cdn.test/sub.en.srt?v=abc");
   });
 
   it("drops rows whose ttl has passed", () => {

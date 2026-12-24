@@ -20,6 +20,8 @@ enum ErrorName {
   OLE_DETAIL = "[OLE] Detail Error",
   // KUBB
   KUBB_DETAIL = "[KUBB] Detail Error",
+  // MACCMS
+  MACCMS_DETAIL = "[MACCMS] Detail Error",
 }
 
 // Channel-tagged errors: each class prefixes its ErrorName to the message so
@@ -41,6 +43,7 @@ export const KisskhEpisodeError = namedError(ErrorName.KISSKH_EPISODE);
 export const KisskhTokenError = namedError(ErrorName.KISSKH_TOKEN);
 export const OleDetailError = namedError(ErrorName.OLE_DETAIL);
 export const KubbDetailError = namedError(ErrorName.KUBB_DETAIL);
+export const MaccmsDetailError = namedError(ErrorName.MACCMS_DETAIL);
 
 export function handleError(
   error: Error | any,
@@ -56,6 +59,7 @@ export function handleError(
     case error instanceof KisskhEpisodeError:
     case error instanceof OleDetailError:
     case error instanceof KubbDetailError:
+    case error instanceof MaccmsDetailError:
       logger.warn(`${message} | ${error.message}`);
       return error;
     case error instanceof KisskhTokenError:

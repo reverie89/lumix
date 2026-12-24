@@ -2,12 +2,21 @@ providers:
   kisskh:
     label: A
     mirrors:
-      - https://kisskh.test
+      - https://mirror-a.test
+      - https://mirror-b.test
   ole:
     label: A
     mirrors:
-      - https://ole.test
+      - https://mirror-a.test
+      - https://mirror-b.test
   kubb:
     label: A
     mirrors:
-      - https://kubb.test
+      - https://mirror-a.test
+      - https://mirror-b.test
+  maccms:
+    sources:
+      - label: A
+        url: https://mirror-a.test/api.php/provide/vod/
+      - label: B
+        url: https://mirror-b.test/api.php/provide/vod/

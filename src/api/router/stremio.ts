@@ -303,6 +303,7 @@ const KNOWN_PROVIDERS: readonly Provider[] = [
   Provider.KISSKH,
   Provider.OLE,
   Provider.KUBB,
+  Provider.MACCMS,
 ];
 
 // The config's top-level `order` names the enabled providers in the order the
@@ -325,8 +326,8 @@ function normalizeProviderOrder(values: string[]): Provider[] {
 }
 
 // A provider block present in the config contributes its settings, its
-// expanded catalog rows (hidden Search rows close the block) and both
-// provider lists — in the config's own order
+// expanded catalog rows (hidden Search rows close the block) and the
+// catalog/stream provider lists — in the config's own order
 function addProviderBlock(
   config: UserConfig,
   provider: Provider,
@@ -341,13 +342,14 @@ function addProviderBlock(
 }
 
 /**
- * Normalize a decoded config: validate tier picks, expand catalog
- * ids and derive catalog/stream providers. Providers contribute in the
- * config's `order` and tiers in each provider's `order` — that ordering is
- * the catalog order the manifest carries and Stremio displays. Every provider
- * block present in the raw config contributes — a config may enable kisskh
- * and 欧乐 together. Legacy flat configs (older manifest links) fall back to
- * their kisskh catalog ids.
+ * Normalize a decoded config: validate tier picks, expand catalog ids and
+ * derive catalog/stream providers. Providers contribute in the config's
+ * `order` and tiers in each provider's `order` — that ordering is the catalog
+ * order the manifest carries and Stremio displays. Every provider block
+ * present in the raw config contributes — a config may enable kisskh and
+ * 欧乐 together. Any legacy `mirrors` field is ignored: sources are
+ * deployment-only and never user-supplied. Legacy flat configs (older
+ * manifest links) fall back to their kisskh catalog ids.
  */
 function normalizeConfig(raw: any): UserConfig {
   const config: UserConfig = {
@@ -362,6 +364,12 @@ function normalizeConfig(raw: any): UserConfig {
   for (const provider of normalizeProviderOrder(asStringArray(raw?.order))) {
     const rawSettings = raw?.providers?.[provider];
     if (!rawSettings || typeof rawSettings !== "object") continue;
+    if (provider === Provider.MACCMS) {
+      // Stream-only: no tiers, no catalogs, no meta, no user sources
+      config.providers[provider] = {};
+      config.stream.push(provider);
+      continue;
+    }
     if (provider === Provider.KISSKH) {
       const tiers = normalizeKisskhTiers({
         order: asStringArray(rawSettings.order),
@@ -393,7 +401,7 @@ function normalizeConfig(raw: any): UserConfig {
         expandKubbCatalogs(tiers),
         KUBB_HIDDEN_CATALOGS,
       );
-    } else {
+    } else if (provider === Provider.OLE) {
       const tiers = normalizeOleTiers({
         order: asStringArray(rawSettings.order),
         type: asStringArray(rawSettings.type),
@@ -410,7 +418,9 @@ function normalizeConfig(raw: any): UserConfig {
     }
   }
 
-  if (config.catalog.length > 0) {
+  // Any recognized provider block makes this a valid config — a config with
+  // only the stream-only provider carries no catalog rows by design
+  if (Object.keys(config.providers).length > 0) {
     return config;
   }
 
@@ -475,10 +485,10 @@ registerAddonRoutes(configStremioRoutes, (origin, c) => {
 
 // Serve subtitles converted to WebVTT. The upstream URL is attacker-
 // controlled input, so it is pinned to kisskh hosts and kisskh's CDN plus
-// the mirror origins actually seen serving subtitle lists (mirrors are
-// user-supplied and may live on any host), and rate limited — otherwise
-// this route is an unauthenticated proxy for internal addresses. The
-// upstream fetch is server-side, so http mirrors are as safe as https.
+// the deployment-source origins actually seen serving subtitle lists, and
+// rate limited — otherwise this route is an unauthenticated proxy for
+// internal addresses. The upstream fetch is server-side, so http sources are
+// as safe as https.
 // The VTT proxy serves a file, not a Stremio resource payload — a limited
 // response must stay plain text (players would try to parse the resource
 // placeholder JSON as VTT and fail every track).

@@ -44,6 +44,11 @@ describe("sources.yaml validation", () => {
       ),
     ).toThrow();
     expect(() =>
+      parseSourcesYaml(
+        "providers:\n  maccms:\n    mirrors:\n      - https://source-a.example",
+      ),
+    ).toThrow();
+    expect(() =>
       parseSourcesYaml("providers:\n  kisskh:\n    mirrors: https://source-a.example"),
     ).toThrow();
   });
@@ -99,9 +104,43 @@ describe("deployment source resolution", () => {
   });
 
   it("loads the configured test fixture and exposes URLs without labels", () => {
-    expect(providerSourceUrls(Provider.KISSKH)).toEqual(["https://kisskh.test"]);
+    expect(providerSourceUrls(Provider.KISSKH)).toEqual([
+      "https://mirror-a.test",
+      "https://mirror-b.test",
+    ]);
     expect(providerSources(Provider.OLE)).toEqual([
-      { url: "https://ole.test", key: "ole.test", label: "A" },
+      { url: "https://mirror-a.test", key: "mirror-a.test", label: "A" },
+      { url: "https://mirror-b.test", key: "mirror-b.test", label: "A" },
+    ]);
+  });
+});
+
+describe("MacCMS sources", () => {
+  it("resolves ordered labelled bases with normalized base keys", () => {
+    const sources = resolveSources(
+      parseSourcesYaml(`
+        providers:
+          maccms:
+            sources:
+              - label: A
+                url: https://source-a.example/api.php/provide/vod/
+              - label: B
+                url: https://SOURCE-A.example/api.php/provide/vod/
+              - label: C
+                url: https://source-a.example/api.php/provide/vod/?lang=zh
+      `),
+    );
+    expect(sources[Provider.MACCMS]).toEqual([
+      {
+        url: "https://source-a.example/api.php/provide/vod/",
+        key: "source-a.example/api.php/provide/vod",
+        label: "A",
+      },
+      {
+        url: "https://source-a.example/api.php/provide/vod/?lang=zh",
+        key: "source-a.example/api.php/provide/vod?lang=zh",
+        label: "C",
+      },
     ]);
   });
 });
@@ -148,6 +187,7 @@ describe("source status", () => {
     expect(providersWithoutSources(sources)).toEqual([
       Provider.OLE,
       Provider.KUBB,
+      Provider.MACCMS,
     ]);
   });
 

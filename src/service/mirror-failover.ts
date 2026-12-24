@@ -9,12 +9,12 @@ export interface UrlMetrics {
 }
 
 /**
- * Origin-keyed success/fail memory for providers fronting several mirrors.
- * Mirror picks follow the user's config order: the first mirror without a
- * recent failure serves; when every mirror failed within the TTL window,
+ * Origin-keyed success/fail memory for providers with several deployment
+ * sources. Sources follow their configured order: the first source without a
+ * recent failure serves; when every source failed within the TTL window,
  * the best success/fail ratio serves so traffic lands somewhere healthy.
- * After the TTL a failure is forgotten and the mirror reclaims its
- * user-chosen fallback position once it recovers.
+ * After the TTL a failure is forgotten and the source reclaims its
+ * configured fallback position once it recovers.
  */
 export class MirrorFailover {
   private readonly metrics = new Map<string, UrlMetrics>();
@@ -81,7 +81,7 @@ export class MirrorFailover {
   }
 
   /**
-   * axiosGet wrapped with per-mirror success/fail accounting so mirror
+   * axiosGet wrapped with per-source success/fail accounting so source
    * failover learns from every request, not only stream fetches.
    */
   async get<T>(

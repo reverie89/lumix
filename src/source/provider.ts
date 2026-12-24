@@ -21,8 +21,7 @@ import { Prefix, Provider, UserConfig } from "../utils/config.js";
 import { handleError, RateLimitError } from "../utils/error.js";
 import {
   cleanUrl,
-  formatStreamFilename,
-  formatStreamTitle,
+  formatStreamPresentation,
 } from "../utils/format.js";
 import { Logger } from "../utils/logger.js";
 import { upsertStream } from "../db/queries.js";
@@ -42,8 +41,9 @@ export abstract class BaseProvider {
   // origin-keyed success/fail memory shared across requests.
   abstract readonly failover: MirrorFailover;
   // The ContentDetail field carrying this provider's external id — db
-  // stream lookups key on `${name}:${externalId}`
-  protected abstract providerIdField: "kisskhId" | "oleId" | "kubbId";
+  // stream lookups key on `${name}:${externalId}`. Stream-only maccms keys on
+  // the inbound content id (no provider-scoped id exists).
+  protected abstract providerIdField: "kisskhId" | "oleId" | "kubbId" | "id";
   /**
    * Opt-in TMDB type verification (see tmdb.verifyType): catalog/search rows
    * drop items whose verified type confidently contradicts the row. Off
@@ -183,38 +183,59 @@ export abstract class BaseProvider {
     return cleanUrl(url);
   }
 
-  protected buildStream(
+  protected async buildStream(
     extId: number | string,
     url: string,
     content: ContentDetail,
     config: UserConfig,
-  ): Stream[] {
+    opts: { source?: string | undefined; label?: string | undefined } = {},
+  ): Promise<Stream[]> {
     const { title, year, season, episode } = content;
+    // The stream row FKs provider_content: persist the unlinked row first,
+    // then let the fire-and-forget TMDB sync link it.
+    await ProviderService.persistContentMapping(
+      null,
+      this.name,
+      extId,
+      title,
+      { year },
+    );
     ProviderService.syncContentAndProvider(
       content,
       extId.toString(),
       this.name,
       config,
     ).catch((error) => handleError(error, this.logger, `Sync content failed`));
-    const formatTitle = formatStreamTitle(title, year, season, episode);
+    const presentation = formatStreamPresentation({
+      provider: this.name,
+      displayName: this.displayName,
+      title,
+      year,
+      season,
+      episode,
+      source: opts.source,
+      label: opts.label,
+    });
     const streamDatas: Stream[] = [
       {
         url: url,
-        name: this.displayName,
-        description: formatTitle,
+        name: presentation.name,
+        description: presentation.description,
         behaviorHints: {
           notWebReady: true,
-          bingeGroup: `${this.displayName}`,
-          filename: `${formatStreamFilename(title, year, season, episode)}-${this.name}`,
+          bingeGroup: presentation.bingeGroup,
+          filename: presentation.filename,
         },
       },
     ];
-    upsertStream([
+    await upsertStream([
       {
         id: uuidv7(),
         providerContentId: `${this.name}:${extId}`,
         provider: this.name,
         externalId: extId.toString(),
+        source: opts.source ?? null,
+        label: opts.label ?? null,
         season: "1",
         episode: episode?.toString() ?? "1",
         url: this.dbStreamUrl(url),

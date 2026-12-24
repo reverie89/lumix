@@ -1,11 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildMetaHandler,
+  buildStreamHandler,
   providers,
   withProxyUrls,
 } from "./addon.js";
 import { defaultConfig } from "./manifest.js";
 import { initMigrations } from "../db/drizzle.js";
+import { getContentByTmdb, upsertContent, upsertProviderContent } from "../db/queries.js";
 import { tmdb } from "../source/tmdb.js";
 import { cache } from "../utils/cache.js";
 
@@ -29,14 +31,14 @@ describe("withProxyUrls", () => {
         {
           id: "kisskh:10903:eng",
           lang: "eng",
-          url: "https://cdn.kisskh.test/sub.en.srt?v=abc",
+          url: "https://cdn.test/sub.en.srt?v=abc",
           label: "English",
         },
       ],
       cacheMaxAge: 1800,
     });
     expect(result.subtitles[0]?.url).toBe(
-      "https://addon.example.com/subtitle/https%3A%2F%2Fcdn.kisskh.test%2Fsub.en.srt%3Fv%3Dabc",
+      "https://addon.example.com/subtitle/https%3A%2F%2Fcdn.test%2Fsub.en.srt%3Fv%3Dabc",
     );
     expect(result.cacheMaxAge).toBe(1800);
   });
@@ -47,14 +49,67 @@ describe("withProxyUrls", () => {
         {
           id: "kisskh:10903:eng",
           lang: "eng",
-          url: "https://cdn.kisskh.test/sub.en.srt",
+          url: "https://cdn.test/sub.en.srt",
           label: "English",
         },
       ],
       cacheMaxAge: 1800,
     };
     withProxyUrls("https://addon.example.com", cached);
-    expect(cached.subtitles[0]?.url).toBe("https://cdn.kisskh.test/sub.en.srt");
+    expect(cached.subtitles[0]?.url).toBe("https://cdn.test/sub.en.srt");
+  });
+});
+
+describe("legacy content heal", () => {
+  it("refreshes missing originalTitle from TMDB once and persists it", async () => {
+    await upsertContent("content-heal", {
+      id: "tt36596607",
+      title: "The Melody of Love",
+      year: 2026,
+      type: "series",
+      imdbId: "tt36596607",
+      tmdbId: 274660,
+      thumbnail: "https://img/test.jpg",
+    });
+    await upsertProviderContent({
+      id: "maccms:tt36596607",
+      contentId: "content-heal",
+      provider: "maccms",
+      externalId: "tt36596607",
+      title: "The Melody of Love",
+      year: 2026,
+    });
+    const refreshed = {
+      id: "tt36596607",
+      imdbId: "tt36596607",
+      tmdbId: 274660,
+      title: "The Melody of Love",
+      originalTitle: "古乐风华录",
+      year: 2026,
+      type: "series" as const,
+      thumbnail: "https://img/test.jpg",
+    };
+    const spy = vi
+      .spyOn(tmdb, "findDetailImdb")
+      .mockResolvedValue(refreshed);
+    const config = { ...defaultConfig, stream: [] };
+
+    await buildStreamHandler(
+      { id: "tt36596607:1:2", type: "series" } as any,
+      config as any,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await getContentByTmdb("274660", "series"))?.originalTitle).toBe(
+      "古乐风华录",
+    );
+
+    // The healed row is cached, so the next episode does not re-search TMDB.
+    await buildStreamHandler(
+      { id: "tt36596607:1:3", type: "series" } as any,
+      config as any,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 });
 

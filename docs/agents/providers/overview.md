@@ -51,20 +51,21 @@ a source is any http(s) URL). Subtitles are separate:
 `isSubtitleSourceHost` (`kisskh-catalogs.ts`) owns the static `/subtitle`
 allowlist, its tests pin the tricky cases (a lookalike host built on an
 allowlisted domain must not pass), and other-host origins are admitted at
-runtime via the seen-subtitle-origin registry in `kisskh.ts`. ole and kubb
-serve no external subtitle files — their `getSubtitles` return `[]`.
+runtime via the seen-subtitle-origin registry in `kisskh.ts`. ole, kubb and
+maccms serve no external subtitle files — their `getSubtitles` return `[]`.
 
 ## Deployment sources
 
 Provider sources are deployment-only and server-private: the operator mounts
 the YAML file at `/app/sources.yaml` (see `sources.example.yaml`). The file
-contains a `providers` map; each mirror
-provider has an optional operator `label` naming the mirror set and an
-ordered `mirrors` list of base URLs. Source addresses and labels never appear
-on the config page, manifest or public stream rows, and users cannot add or
-override sources from their configuration. A provider block's presence
-enables that provider; disabling a provider suppresses all its outbound
-source use.
+contains a `providers` map: mirror
+providers (`kisskh`, `ole`, `kubb`) have an optional operator `label` naming
+the mirror set and an ordered `mirrors` list of base URLs; stream-only
+`maccms` has ordered `sources` entries with per-base `label` and `url` (full
+MacCMS API bases). Source addresses and labels never appear on the config
+page, manifest or public stream rows, and users cannot add or override
+sources from their configuration. A provider block's presence enables that
+provider; disabling a provider suppresses all its outbound source use.
 
 `src/service/source-resolver.ts` is the single source authority. It loads and
 validates the YAML once at startup (missing file means no sources; malformed
@@ -74,7 +75,8 @@ and exposes ordered URLs to scrapers:
 
 - kisskh and ole: normalized hostname without `www.` (`sourceHostKey`);
 - kubb: host family with the derived API subdomain prefix stripped
-  (`kubbHostKey`).
+  (`kubbHostKey`);
+- maccms: full API base including path, port and query (`sourceBaseKey`).
 
 `public.ts` never receives source values. `BaseProvider.trySources` walks a
 provider's deployment sources in configured order, skips failures, propagates
@@ -86,7 +88,21 @@ each family's page cert independently and re-signs once per family. Stream
 generation tries every deployment source in order, skips failing sources and
 deduplicates identical resolved playback URLs. Deployment labels and
 hostnames are never used as public stream names or group keys; every stream
-row uses the provider's public display label.
+row uses the provider's public display label (`PROVIDER_LABELS`/SHORT_NAME)
+while content-level variant labels (language, group) remain visible.
+
+## Stream-only providers
+
+maccms has no catalogs, tiers or provider-scoped ids and is registered for
+`Prefix.IMDB` / `Prefix.TMDB` only. Its deployment bases are full MacCMS API
+bases searched in order across every configured base; every confidently
+matching row (language variants included) contributes its detail row's
+playable `vod_play_from` groups. Direct `.m3u8` source groups win, share/play
+pages are resolved by extracting their embedded playlist URL, and the signed
+query is preserved in the DB stream row. Each stream carries its content
+variant/group label; identical resolved URLs are deduplicated. The
+provider-content row is persisted before the stream row, keyed on the
+inbound content id because no provider-scoped id exists.
 
 Signing credentials are per provider and never user-facing: ole's `_vv` is
 a pure function of the timestamp (`vvParam`); kisskh derives its per-request

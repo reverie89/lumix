@@ -1,8 +1,10 @@
+import { providerSourceUrls } from "../service/source-resolver.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetaDetail } from "@stremio-addon/sdk";
 import { OleScraper, vvParam } from "./ole.js";
 import { Provider } from "../utils/config.js";
-import { providerSourceUrls } from "../service/source-resolver.js";
+const OLE_DEFAULT_MIRRORS = providerSourceUrls(Provider.OLE);
+
 
 const axiosGet = vi.hoisted(() =>
   vi.fn((..._args: unknown[]) => null as unknown),
@@ -151,7 +153,7 @@ describe("getCatalog", () => {
     const url = (axiosGet.mock.calls[0]?.[0] ?? "") as string;
     // The catalog walks the synthetic deployment source fixture.
     expect(url).toContain(
-      `${providerSourceUrls(Provider.OLE)[0]}/v1/pub/vod/list/true/3/0/0/2/0/0/update/1/16?_vv=`,
+      `${OLE_DEFAULT_MIRRORS[0]}/v1/pub/vod/list/true/3/0/0/2/0/0/update/1/16?_vv=`,
     );
     expect(url).toMatch(/_vv=[0-9a-f]{32}$/);
   });
@@ -259,7 +261,7 @@ describe("getMeta title resolution", () => {
       msg: "ok",
       data: { total: 0, data: [] },
     });
-    const meta = scraper.getMeta(
+    const meta = await scraper.getMeta(
       {
         id: "tt99000004",
         title: "Missing Show",
@@ -269,7 +271,7 @@ describe("getMeta title resolution", () => {
       "series",
       { providers: {} } as any,
     );
-    await expect(meta).rejects.toThrow();
+    expect(meta).toBeNull();
     const urls = axiosGet.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes("/v1/pub/vod/detail/"))).toBe(false);
   });
@@ -292,6 +294,7 @@ describe("getStreams", () => {
     );
     expect(streams).toHaveLength(1);
     expect(streams[0]?.url).toBe("https://cdn.test/ep2/master.m3u8");
+    expect(streams[0]?.name).toBe("L/欧乐");
     expect(streams[0]?.description).toBe("S01E02");
     expect(dbUpsertStream).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -301,6 +304,66 @@ describe("getStreams", () => {
         url: "https://cdn.test/ep2/master.m3u8",
       }),
     ]);
+  });
+
+  it("lists every deployment host and dedupes identical urls without labels", async () => {
+    const hostA = "https://mirror-a.test";
+    const hostB = "https://mirror-b.test";
+    const detailWith = (url: string) => ({
+      ...detailFixture,
+      data: {
+        ...detailFixture.data,
+        urls: [
+          { index: 1, title: "第01集", url, vip: false },
+          { index: 2, title: "第02集", url, vip: false },
+        ],
+      },
+    });
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.startsWith(hostA)) {
+        return Promise.resolve(detailWith("https://cdn-a.test/ep2.m3u8"));
+      }
+      if (url.startsWith(hostB)) {
+        return Promise.resolve(detailWith("https://cdn-b.test/ep2.m3u8"));
+      }
+      return Promise.resolve(null);
+    });
+    const streams = await scraper.getStreams(
+      {
+        id: "85006:1:2",
+        oleId: "85006",
+        title: "Multi Host",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 2,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams.map((stream) => [stream.name, stream.url])).toEqual([
+      ["L/欧乐", "https://cdn-a.test/ep2.m3u8"],
+      ["L/欧乐", "https://cdn-b.test/ep2.m3u8"],
+    ]);
+  });
+
+  it("collapses duplicate resolved urls across hosts", async () => {
+    const hostA = "https://mirror-a.test";
+    const hostB = "https://mirror-b.test";
+    axiosGet.mockResolvedValue(detailFixture);
+    const streams = await scraper.getStreams(
+      {
+        id: "85007:1:2",
+        oleId: "85007",
+        title: "Dup Host",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 2,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams.map((stream) => stream.name)).toEqual(["L/欧乐"]);
   });
 
   it("falls back to the last free episode when the number is out of range", async () => {
@@ -363,6 +426,59 @@ describe("getStreams", () => {
     expect(detailUrl).toContain("/v1/pub/vod/detail/10/true?");
   });
 
+  it("matches a localized original title against its own search rows", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.includes("/index/search/")) {
+        const decoded = decodeURIComponent(url);
+        return Promise.resolve(
+          decoded.includes("古乐风华录")
+            ? {
+                code: 0,
+                msg: "ok",
+                data: {
+                  total: 1,
+                  data: [
+                    {
+                      type: "vod",
+                      total: 1,
+                      list: [
+                        {
+                          id: 87910,
+                          typeId1: 2,
+                          name: "古乐风华录",
+                          pic: "p.jpg",
+                          vip: false,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }
+            : { code: 0, msg: "ok", data: { total: 0, data: [] } },
+        );
+      }
+      return Promise.resolve(detailFixture);
+    });
+    const streams = await scraper.getStreams(
+      {
+        id: "tt36596607:1:1",
+        title: "The Melody of Love",
+        originalTitle: "古乐风华录",
+        year: 2026,
+        type: "series",
+        season: 1,
+        episode: 1,
+      } as any,
+      { providers: {} } as any,
+    );
+    expect(streams).toHaveLength(1);
+    const detailCall = axiosGet.mock.calls.find(([url]) =>
+      String(url).includes("/v1/pub/vod/detail/"),
+    );
+    expect(String(detailCall?.[0])).toContain("/v1/pub/vod/detail/87910/true");
+  });
+
   it("streams nothing when no search row matches the requested title", async () => {
     axiosGet.mockResolvedValue(searchFixture);
     const streams = await scraper.getStreams(
@@ -399,5 +515,70 @@ describe("getDetail", () => {
 describe("getSubtitles", () => {
   it("returns no tracks (subtitles are hardcoded upstream)", async () => {
     expect(await scraper.getSubtitles({} as any)).toEqual([]);
+  });
+});
+
+describe("read failover across hosts", () => {
+  const dead = OLE_DEFAULT_MIRRORS[0]!;
+  const live = OLE_DEFAULT_MIRRORS[1]!;
+  const config = { providers: {} } as any;
+
+  it("serves catalog, search and meta from the next host", async () => {
+    axiosGet.mockImplementation((...args: unknown[]) => {
+      const url = String(args[0]);
+      if (url.startsWith(dead)) return Promise.resolve(null);
+      if (url.includes("/v1/pub/vod/list/")) {
+        return Promise.resolve(listFixture);
+      }
+      if (url.includes("/v1/pub/index/search/")) {
+        return Promise.resolve(searchFixture);
+      }
+      if (url.includes("/v1/pub/vod/detail/")) {
+        return Promise.resolve(detailFixture);
+      }
+      return Promise.resolve(null);
+    });
+
+    const catalog = await scraper.getCatalog(
+      { id: "ole.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+      config,
+    );
+    expect(catalog.map((meta) => meta.id)).toEqual(["ole:84191"]);
+
+    const search = await scraper.searchCatalog(
+      { type: "series", extra: { search: "某" } } as any,
+      config,
+    );
+    expect(search.map((meta) => meta.id)).toEqual(["ole:10"]);
+
+    const meta = await scraper.getMeta(
+      {
+        id: "tt99000020",
+        title: "某剧集",
+        year: 2026,
+        type: "series",
+      } as any,
+      "series",
+      config,
+    );
+    expect(meta?.id).toBe("ole:85005");
+    expect(meta?.videos?.map((video) => video.episode)).toEqual([1, 2]);
+
+    const urls = axiosGet.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.startsWith(dead))).toBe(true);
+    expect(urls.some((url) => url.startsWith(live))).toBe(true);
+  });
+
+  it("keeps detail errors and empty results when every host fails", async () => {
+    axiosGet.mockResolvedValue(null);
+    await expect(scraper.getDetail("85005", config)).rejects.toMatchObject({
+      name: "[OLE] Detail Error",
+    });
+    expect(
+      await scraper.getCatalog(
+        { id: "ole.series.TVSeries", type: "series", extra: { skip: 0 } } as any,
+        config,
+      ),
+    ).toEqual([]);
   });
 });

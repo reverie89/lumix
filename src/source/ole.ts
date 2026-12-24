@@ -15,16 +15,16 @@ import ProviderService from "../service/provider/provider-service.js";
 import { MIRROR_FAIL_TTL_MS } from "../utils/constant.js";
 import { OleDetailError, handleError, RateLimitError } from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
-import { matchTitle } from "../utils/fuse.js";
+import { findTitleMatch } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
 import { getOleQuery } from "./ole-catalogs.js";
-import { ContentDetail } from "./meta.js";
+import { ContentDetail, titleAliases } from "./meta.js";
 import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
 
 // pic/picThumb come back site-relative ("upload/vod/...jpg"); the static
 // host serves the same paths cross-origin. The site URL is the Referer the
-// API requires — a functional upstream constant, not a mirror pick.
+// API requires — a functional upstream constant, not a deployment source.
 const OLE_IMAGE_BASE = "https://static.olelive.com";
 const OLE_SITE_URL = "https://www.olevod.com/";
 
@@ -313,24 +313,25 @@ export class OleScraper extends BaseProvider {
     content: ContentDetail,
     config?: UserConfig,
   ): Promise<number | null> {
-    const { title, originalTitle, type, year, oleId } = content;
+    const { type, year, oleId } = content;
     const extId = parseInt(oleId ?? "0");
     if (extId) return extId;
-    const rows = await this.searchContent(title, type, config);
-    if (originalTitle && originalTitle !== title) {
-      rows.push(...(await this.searchContent(originalTitle, type, config)));
-    }
     // ole rows carry their display title in `name`; the shared matcher
-    // reads `title`
-    const unique = [
-      ...new Map(rows.map((row) => [row.id, { ...row, title: row.name }])).values(),
-    ];
-    const match = matchTitle(unique, title, year)[0];
+    // reads `title`. Each alias is matched against its own search rows.
+    const match = await findTitleMatch(
+      titleAliases(content),
+      async (query) =>
+        (await this.searchContent(query, type, config)).map((row) => ({
+          ...row,
+          title: row.name,
+        })),
+      year,
+    );
     return match ? match.id : null;
   }
 
   /**
-   * Free-tier episode urls, in upstream order. vip_urls mirror the same
+   * Free-tier episode urls, in upstream order. vip_urls duplicate the same
    * streams for paying users — ignored.
    */
   private freeEpisodes(detail: VodDetailData): VodEpisodeUrl[] {
@@ -361,7 +362,8 @@ export class OleScraper extends BaseProvider {
         const episodeUrl =
           episodes.find((candidate) => candidate.index === (episode ?? 1)) ??
           episodes[episodes.length - 1];
-        if (!episodeUrl || seenUrls.has(episodeUrl.url)) continue;
+        if (!episodeUrl) continue;
+        if (seenUrls.has(episodeUrl.url)) continue;
         seenUrls.add(episodeUrl.url);
         streams.push(
           ...(await this.buildStream(vodId, episodeUrl.url, content, config)),

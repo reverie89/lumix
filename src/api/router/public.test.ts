@@ -57,5 +57,6 @@ describe("landing page", () => {
     }
     expect(html).not.toContain("defaultMirrors");
     expect(html).not.toContain("mirror-input");
+    expect(html).not.toContain("panel-maccms");
   });
 });

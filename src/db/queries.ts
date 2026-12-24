@@ -47,6 +47,7 @@ export async function upsertContent(
   const row: EContentInsert = {
     id: id,
     title: contentData.title,
+    originalTitle: contentData.originalTitle ?? null,
     year: contentData.year,
     type: dbType(contentData.type),
     imdbId: contentData.imdbId?.toString() ?? null,
@@ -62,6 +63,8 @@ export async function upsertContent(
         target: [content.tmdbId, content.type],
         set: {
           title: row.title,
+          // A refresh without the original title must not erase a saved one.
+          ...(row.originalTitle ? { originalTitle: row.originalTitle } : {}),
           year: row.year,
           type: row.type,
           imdbId: row.imdbId,
@@ -233,6 +236,8 @@ export async function upsertStream(rows: StreamInsert[]) {
           ),
           provider: sql.raw(`excluded.${stream.provider.name}`),
           externalId: sql.raw(`excluded.${stream.externalId.name}`),
+          source: sql.raw(`excluded.${stream.source.name}`),
+          label: sql.raw(`excluded.${stream.label.name}`),
           season: sql.raw(`excluded.${stream.season.name}`),
           episode: sql.raw(`excluded.${stream.episode.name}`),
           ttl: sql.raw(`excluded.${stream.ttl.name}`),

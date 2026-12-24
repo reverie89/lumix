@@ -217,7 +217,7 @@ describe("decodeConfig", () => {
   it("decodes the saved default-config link into the built-in defaultConfig", () => {
     const savedLink = {
       language: "en",
-      order: ["kisskh", "ole", "kubb"],
+      order: ["kisskh", "ole", "kubb", "maccms"],
       providers: {
         kisskh: {
           order: ["update", "type", "region", "status"],
@@ -240,6 +240,7 @@ describe("decodeConfig", () => {
           quality: [],
           sort: [],
         },
+        maccms: {},
       },
     };
     const config = decodeConfig(
@@ -251,6 +252,49 @@ describe("decodeConfig", () => {
     expect(config.providers.kisskh).toEqual(defaultConfig.providers.kisskh);
     expect(config.providers.ole).toEqual(defaultConfig.providers.ole);
     expect(config.providers.kubb).toEqual(defaultConfig.providers.kubb);
+    expect(config.providers.maccms).toEqual({});
+  });
+
+  it("keeps MacCMS stream-only with empty settings", () => {
+    const config = decodeConfig(
+      encode({
+        order: ["kisskh", "maccms"],
+        providers: {
+          kisskh: {
+            mirrors: ["https://ignored.test"],
+            type: ["TVSeries"],
+            region: [],
+            status: [],
+            update: [],
+          },
+          maccms: {
+            mirrors: ["https://ignored.test/api.php/provide/vod/"],
+          },
+        },
+      }),
+    );
+    expect(config.providers.maccms).toEqual({});
+    expect(config.stream).toEqual([
+      Provider.KISSKH,
+      Provider.MACCMS,
+    ]);
+    expect(config.catalog).toEqual([Provider.KISSKH]);
+    expect(
+      config.catalogs.some((id) => id.startsWith("maccms.")),
+    ).toBe(false);
+  });
+
+  it("accepts a stream-only config instead of falling back to defaults", () => {
+    const config = decodeConfig(
+      encode({
+        order: ["maccms"],
+        providers: { maccms: { mirrors: ["https://ignored.test"] } },
+      }),
+    );
+    expect(config.catalog).toEqual([]);
+    expect(config.catalogs).toEqual([]);
+    expect(config.stream).toEqual([Provider.MACCMS]);
+    expect(config.providers.maccms).toEqual({});
   });
 
   it("keeps only known kisskh catalogs from legacy flat configs", () => {

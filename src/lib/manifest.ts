@@ -10,6 +10,7 @@ import type {
   ConfigLanguage,
   KubbSettings,
   KisskhSettings,
+  MaccmsSettings,
   OleSettings,
   UserConfig,
 } from "../utils/config.js";
@@ -69,15 +70,20 @@ const defaultKubbSettings: KubbSettings = {
   sort: [],
 };
 
-// kisskh, then 欧乐, then 酷播 — the same shape normalizeConfig produces
-// for a decoded config carrying all three providers (hidden search rows
-// close each provider's block).
+// Stream-only providers have no user settings; their deployment sources live
+// in env only.
+const defaultMaccmsSettings: MaccmsSettings = {};
+
+// kisskh, then 欧乐, then 酷播, then the stream-only MacCMS — the same shape
+// normalizeConfig produces for a decoded config carrying all four providers
+// (hidden search rows close each catalog provider's block).
 export const defaultConfig: UserConfig = {
   language: "en",
   providers: {
     kisskh: defaultKisskhSettings,
     ole: defaultOleSettings,
     kubb: defaultKubbSettings,
+    maccms: defaultMaccmsSettings,
   },
   catalogs: [
     ...expandKisskhCatalogs(defaultKisskhSettings),
@@ -88,7 +94,12 @@ export const defaultConfig: UserConfig = {
     ...KUBB_HIDDEN_CATALOGS,
   ],
   catalog: [Provider.KISSKH, Provider.OLE, Provider.KUBB],
-  stream: [Provider.KISSKH, Provider.OLE, Provider.KUBB],
+  stream: [
+    Provider.KISSKH,
+    Provider.OLE,
+    Provider.KUBB,
+    Provider.MACCMS,
+  ],
 };
 
 // Catalog display name per language: `[L/kisskh] Korean` / `[L/欧乐] 大陆`.

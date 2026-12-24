@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FuseError } from "./error.js";
 import { normalize } from "./format.js";
-import { bestMatch, matchTitle } from "./fuse.js";
+import { bestMatch, findTitleMatch, matchTitle } from "./fuse.js";
 
 const candidates = [
   { title: "The Glory" },
@@ -59,5 +59,46 @@ describe("bestMatch", () => {
     expect(() => bestMatch(lookalikes, "The Queen of Castle")).toThrow(
       FuseError,
     );
+  });
+});
+
+describe("findTitleMatch", () => {
+  it("tries aliases in order and matches each query against its own rows", async () => {
+    const seen: string[] = [];
+    const match = await findTitleMatch(
+      ["The Melody of Love", "古乐风华录"],
+      async (query) => {
+        seen.push(query);
+        return query === "古乐风华录"
+          ? [{ id: 87910, title: "古乐风华录" }]
+          : [];
+      },
+      2026,
+    );
+    expect(match).toEqual({ id: 87910, title: "古乐风华录" });
+    expect(seen).toEqual(["The Melody of Love", "古乐风华录"]);
+  });
+
+  it("rejects lookalike rows and skips to the next alias", async () => {
+    const match = await findTitleMatch(
+      ["The Melody of Love", "古乐风华录"],
+      async (query) =>
+        query === "古乐风华录"
+          ? [{ id: 87910, title: "古乐风华录" }]
+          : [{ id: 1, title: "Love Songs Love Series 亲密朋友" }],
+      2026,
+    );
+    expect(match?.id).toBe(87910);
+  });
+
+  it("returns null when no alias matches and propagates other errors", async () => {
+    expect(
+      await findTitleMatch(["None"], async () => lookalikes),
+    ).toBeNull();
+    await expect(
+      findTitleMatch(["Broken"], async () => {
+        throw new Error("upstream broke");
+      }),
+    ).rejects.toThrow("upstream broke");
   });
 });

@@ -10,6 +10,7 @@ export const content = sqliteTable(
   {
     id: text("id").primaryKey(),
     title: text("title").notNull(),
+    originalTitle: text("original_title"),
     year: integer("year").notNull(),
     type: text("type", {
       enum: ["movie", "series"],

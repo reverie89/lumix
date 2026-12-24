@@ -47,7 +47,7 @@ const defaultClient = createClient({
   ...BROWSER_HEADERS,
 });
 
-// Mirrors are user-supplied: never follow redirects, or a 302 could escape
+// Kisskh deployment sources never follow redirects, or a 302 could escape
 // the kisskh host check toward internal addresses.
 const kisskhClient = createClient(
   {
@@ -60,7 +60,7 @@ const kisskhClient = createClient(
 
 function isKisskhUrl(url: string) {
   try {
-    // Any mirror on a kisskh domain uses the kisskh client (proxy, headers)
+    // Any source on a kisskh domain uses the kisskh client (proxy, headers)
     return isKisskhHost(new URL(url).hostname);
   } catch {
     return false;
@@ -184,7 +184,7 @@ async function getRequest<T>(
     clearTimeout(timeoutId);
   }
 
-  // kisskh mirrors keep their own failover memory; everything else gets a
+  // kisskh sources keep their own failover memory; everything else gets a
   // short-lived failure marker so the next request skips the dead upstream
   if (!isKisskhUrl(url)) {
     cache.set(urlKey, NEGATIVE_SENTINEL, FAILURE_TTL_MS);

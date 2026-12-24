@@ -22,6 +22,10 @@
   --ole-on-accent: #072711;
   --kubb-accent: #78d9ec;
   --kubb-on-accent: #062e3f;
+  /* MacCMS takes the matching amber so the stream-only provider reads
+     apart from the three catalog providers */
+  --maccms-accent: #fdd663;
+  --maccms-on-accent: #3f2e00;
   --rounded-md: 10px;
   --rounded-lg: 14px;
   --xxs: 0.2rem;
@@ -382,6 +386,10 @@ p:first-child {
   --provider-accent: var(--kubb-accent);
   --provider-on-accent: var(--kubb-on-accent);
 }
+.provider-section[data-provider="maccms"] {
+  --provider-accent: var(--maccms-accent);
+  --provider-on-accent: var(--maccms-on-accent);
+}
 .provider-name {
   margin-top: 0;
   font-size: 1.15rem;
@@ -402,25 +410,38 @@ p:first-child {
 
 /* The provider list and its add-chips carry each provider's hue, so the list
    reads as the legend for the sections below */
-#provider-order .order-row[data-value="ole"] .order-index {
+#catalog-provider-order .order-row[data-value="ole"] .order-index {
   background: var(--ole-accent);
   color: var(--ole-on-accent);
 }
-#provider-order .order-row[data-value="kubb"] .order-index {
+#catalog-provider-order .order-row[data-value="kubb"] .order-index {
   background: var(--kubb-accent);
   color: var(--kubb-on-accent);
 }
-#provider-more .chip[data-value="kisskh"] {
+#catalog-provider-more .chip[data-value="kisskh"] {
   border-color: var(--kisskh-accent);
   color: var(--kisskh-accent);
 }
-#provider-more .chip[data-value="ole"] {
+#catalog-provider-more .chip[data-value="ole"] {
   border-color: var(--ole-accent);
   color: var(--ole-accent);
 }
-#provider-more .chip[data-value="kubb"] {
+#catalog-provider-more .chip[data-value="kubb"] {
   border-color: var(--kubb-accent);
   color: var(--kubb-accent);
+}
+#stream-only-more .chip[data-value="maccms"] {
+  border-color: var(--maccms-accent);
+  color: var(--maccms-accent);
+}
+#stream-only-order .order-name {
+  color: var(--maccms-accent);
+}
+.group-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-top: var(--md);
+  color: var(--secondary-foreground);
 }
 .config-hint {
   color: var(--danger);

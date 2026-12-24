@@ -15,16 +15,12 @@ import { MirrorFailover } from "../service/mirror-failover.js";
 import { providerSourceUrls, SOURCES_PATH } from "../service/source-resolver.js";
 import ProviderService from "../service/provider/provider-service.js";
 import { MIRROR_FAIL_TTL_MS } from "../utils/constant.js";
-import {
-  KubbDetailError,
-  RateLimitError,
-  handleError,
-} from "../utils/error.js";
+import { KubbDetailError, RateLimitError, handleError } from "../utils/error.js";
 import { safeYear } from "../utils/format.js";
-import { matchTitle } from "../utils/fuse.js";
+import { findTitleMatch } from "../utils/fuse.js";
 import { Logger } from "../utils/logger.js";
 import { getKubbQuery } from "./kubb-catalogs.js";
-import { ContentDetail } from "./meta.js";
+import { ContentDetail, titleAliases } from "./meta.js";
 import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
 
@@ -238,11 +234,18 @@ export class KubbScraper extends BaseProvider {
     );
   }
 
-  imageUrl(path: string | undefined, config?: UserConfig): string {
+  private imageUrlForFamily(
+    path: string | undefined,
+    family: KubbFamily | null,
+  ): string {
     if (!path) return "";
     if (path.startsWith("http")) return path;
-    const image = this.getFamily(config)?.image;
+    const image = family?.image;
     return image ? `${image}/${path.replace(/^\//, "")}` : path;
+  }
+
+  imageUrl(path: string | undefined, config?: UserConfig): string {
+    return this.imageUrlForFamily(path, this.getFamily(config));
   }
 
   // The page cert per host family, fetched from the family's page on first
@@ -314,7 +317,7 @@ export class KubbScraper extends BaseProvider {
       );
       return null;
     }
-    return payload.data.info;
+    return payload.data.info ?? null;
   }
 
   private async getApiWithFamily<T>(
@@ -356,14 +359,16 @@ export class KubbScraper extends BaseProvider {
     const search = extra.search;
     this.logger.log(`Search | ${search}`);
     if (!search) return [];
-    const results = await this.searchContent(search, type, config);
+    const result = await this.searchContentWithFamily(search, type, config);
+    const results = result?.rows ?? [];
+    const family = result?.family ?? null;
     return Promise.all(
       results.slice(0, this.pageSize).map((item) =>
         this.toPreview(
           { id: item.key },
           item.title,
           type,
-          this.imageUrl(item.image ?? item.imgPath, config),
+          this.imageUrlForFamily(item.image ?? item.imgPath, family),
         ),
       ),
     ).then((previews) => previews.map(({ meta }) => meta));
@@ -394,13 +399,23 @@ export class KubbScraper extends BaseProvider {
       (query.quality ? `&vipResource=${encodeURIComponent(query.quality)}` : "") +
       `&isserial=-1&isIndex=-1&isfree=-1&isVertical=-1&v=1`;
     this.logger.log(`GET catalog | ${qs}`);
-    const data = await this.getApi<ListData[]>("/api/list/Search", qs, config);
-    const items = (data ?? []).flatMap((group) => group.result ?? []);
+    const result = await this.getApiWithFamily<ListData[]>(
+      "/api/list/Search",
+      qs,
+      config,
+    );
+    const items = (result?.data ?? []).flatMap((group) => group.result ?? []);
+    const family = result?.family ?? null;
     return Promise.all(
       items
         .filter((item): item is KubbItem & { key: string } => !!item.key)
         .map((item) =>
-          this.toPreview({ id: item.key }, item.title, type, this.imageUrl(item.image, config)),
+          this.toPreview(
+            { id: item.key },
+            item.title,
+            type,
+            this.imageUrlForFamily(item.image, family),
+          ),
         ),
     ).then((previews) => previews.map(({ meta }) => meta));
   }
@@ -412,8 +427,12 @@ export class KubbScraper extends BaseProvider {
   ): Promise<MetaDetail | null> {
     const key = await this.resolveDetailId(content, config);
     if (!key) return null;
-    const detail = await this.getDetail(key, config);
-    const poster = this.imageUrl(detail.imgPath, config);
+    const result = await this.getDetailWithFamily(key, config);
+    if (!result) {
+      throw new KubbDetailError(`Not found detail from key | ${key}`);
+    }
+    const { detail, family } = result;
+    const poster = this.imageUrlForFamily(detail.imgPath, family);
     let year = safeYear(detail.post_Year);
     let date = new Date().toISOString();
     // TMDB text localizes to the config language (matching stays English,
@@ -476,14 +495,13 @@ export class KubbScraper extends BaseProvider {
     content: ContentDetail,
     config?: UserConfig,
   ): Promise<string | null> {
-    const { title, originalTitle, type, year, kubbId } = content;
+    const { type, year, kubbId } = content;
     if (kubbId) return kubbId;
-    const rows = await this.searchContent(title, type, config);
-    if (originalTitle && originalTitle !== title) {
-      rows.push(...(await this.searchContent(originalTitle, type, config)));
-    }
-    const unique = [...new Map(rows.map((row) => [row.key, row])).values()];
-    const match = matchTitle(unique, title, year)[0];
+    const match = await findTitleMatch(
+      titleAliases(content),
+      (query) => this.searchContent(query, type, config),
+      year,
+    );
     return match ? match.key : null;
   }
 
@@ -579,59 +597,75 @@ export class KubbScraper extends BaseProvider {
     return [];
   }
 
+  private async searchContentWithFamily(
+    title: string,
+    type: ContentType,
+    config?: UserConfig,
+  ): Promise<{
+    rows: (KubbItem & { key: string })[];
+    family: KubbFamily;
+  } | null> {
+    // rankv21's briefsearch carries no signature
+    const qs = `cinema=1&tags=${encodeURIComponent(title)}&orderby=4&page=1&size=${this.pageSize}&desc=1&isserial=-1&v=1`;
+    return this.trySources<{
+      rows: (KubbItem & { key: string })[];
+      family: KubbFamily;
+    }>(async (source) => {
+      const family = this.getFamily(config, source);
+      if (!family) {
+        this.logger.warn(`No host family for search`);
+        return null;
+      }
+      this.logger.log(`GET search | ${qs}`);
+      const payload = await kubbFailover.get<ApiResponse<ListData[]>>(
+        `${family.rank}/v3/list/briefsearch?${qs}`,
+        {
+          headers: {
+            ...this.headers,
+            Referer: family.site,
+            Origin: family.site,
+          },
+        },
+      );
+      if (!payload?.data || payload.data.code !== 0) return null;
+      const items = (payload.data.info ?? []).flatMap(
+        (group) => group.result ?? [],
+      );
+      // 电影 is the only movie-side shelf; series takes the drama/anime/…
+      // shelves and everything else (site uploads, news) is dropped.
+      // briefsearch rows carry no key field — the video key rides in
+      // `contxt` (a description field elsewhere), so it is lifted before use.
+      const rows = items
+        .filter((item) => isPlayable(item, type))
+        .flatMap((item) => {
+          const key =
+            item.key ??
+            (/^[A-Za-z0-9]+$/.test(item.contxt ?? "")
+              ? item.contxt
+              : undefined);
+          return key ? [{ ...item, key }] : [];
+        });
+      return { rows, family };
+    });
+  }
+
   async searchContent(
     title: string,
     type: ContentType,
     config?: UserConfig,
   ): Promise<(KubbItem & { key: string })[]> {
-    // rankv21's briefsearch carries no signature
-    const qs = `cinema=1&tags=${encodeURIComponent(title)}&orderby=4&page=1&size=${this.pageSize}&desc=1&isserial=-1&v=1`;
-    const rows = await this.trySources<(KubbItem & { key: string })[]>(
-      async (source) => {
-        const family = this.getFamily(config, source);
-        if (!family) {
-          this.logger.warn(`No host family for search`);
-          return null;
-        }
-        this.logger.log(`GET search | ${qs}`);
-        const payload = await kubbFailover.get<ApiResponse<ListData[]>>(
-          `${family.rank}/v3/list/briefsearch?${qs}`,
-          {
-            headers: {
-              ...this.headers,
-              Referer: family.site,
-              Origin: family.site,
-            },
-          },
-        );
-        if (!payload?.data || payload.data.code !== 0) return null;
-        const items = (payload.data.info ?? []).flatMap(
-          (group) => group.result ?? [],
-        );
-        // 电影 is the only movie-side shelf; series takes the drama/anime/…
-        // shelves and everything else (site uploads, news) is dropped.
-        // briefsearch rows carry no key field — the video key rides in `contxt`
-        // (a description field elsewhere), so it is lifted before use.
-        return items
-          .filter((item) => isPlayable(item, type))
-          .flatMap((item) => {
-            const key =
-              item.key ??
-              (/^[A-Za-z0-9]+$/.test(item.contxt ?? "")
-                ? item.contxt
-                : undefined);
-            return key ? [{ ...item, key }] : [];
-          });
-      },
-    );
-    return rows ?? [];
+    const result = await this.searchContentWithFamily(title, type, config);
+    return result?.rows ?? [];
   }
 
-  public async getDetail(
+  private async getDetailWithFamily(
     key: string,
     config?: UserConfig,
     source?: string,
-  ): Promise<KubbItem & { key: string }> {
+  ): Promise<{
+    detail: KubbItem & { key: string };
+    family: KubbFamily;
+  } | null> {
     // key lands inside the query: only the site's alphanumeric id alphabet
     // may pass
     if (!/^[A-Za-z0-9]+$/.test(key)) {
@@ -646,7 +680,20 @@ export class KubbScraper extends BaseProvider {
       source,
     );
     const detail = result?.data?.[0];
-    if (result && detail?.key) return detail as KubbItem & { key: string };
+    if (!result || !detail?.key) return null;
+    return {
+      detail: detail as KubbItem & { key: string },
+      family: result.family,
+    };
+  }
+
+  public async getDetail(
+    key: string,
+    config?: UserConfig,
+    source?: string,
+  ): Promise<KubbItem & { key: string }> {
+    const result = await this.getDetailWithFamily(key, config, source);
+    if (result) return result.detail;
     throw new KubbDetailError(`Not found detail from key | ${key}`);
   }
 }

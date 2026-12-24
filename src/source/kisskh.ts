@@ -27,12 +27,12 @@ import {
 } from "../utils/constant.js";
 import { handleError, KisskhDetailError, KisskhEpisodeError, KisskhTokenError, RateLimitError } from "../utils/error.js";
 import { cleanUrl, parseOrigin, safeYear } from "../utils/format.js";
-import { matchTitle } from "../utils/fuse.js";
+import { findTitleMatch, matchTitle } from "../utils/fuse.js";
 import { CountryCode, iso639FromCountryCode } from "../utils/language.js";
 import { Logger } from "../utils/logger.js";
 import { getKisskhQuery } from "./kisskh-catalogs.js";
 import { getSubtitleVtt } from "./kisskh-subtitle.js";
-import { ContentDetail } from "./meta.js";
+import { ContentDetail, titleAliases } from "./meta.js";
 import { BaseProvider } from "./provider.js";
 import { tmdb, tmdbLanguage } from "./tmdb.js";
 
@@ -228,9 +228,7 @@ export class KisskhScraper extends BaseProvider {
         return data && Array.isArray(data.data) ? data : null;
       },
     );
-    const flatDatas = (
-      Array.isArray(catalogData?.data) ? catalogData.data : []
-    ).filter(isReleased);
+    const flatDatas = (catalogData?.data ?? []).filter(isReleased);
 
     const metas = await Promise.all(
       flatDatas.map((kissItem) =>
@@ -333,24 +331,21 @@ export class KisskhScraper extends BaseProvider {
 
   /**
    * The stream target: the content's kisskh id when present, else a title
-   * search across the picked mirrors.
+   * search across the deployment sources.
    */
   protected async resolveStreamTarget(
     content: ContentDetail,
     config?: UserConfig,
   ): Promise<number | null> {
-    const { title, type, year, season, kisskhId } = content;
+    const { type, year, season, kisskhId } = content;
     if (kisskhId) return parseInt(kisskhId);
-    const searchResult = await this.searchContent(
-      title,
-      type,
+    const match = await findTitleMatch(
+      titleAliases(content),
+      (query) => this.searchContent(query, type, year, season, true, config),
       year,
       season,
-      true,
-      config,
     );
-    const search = searchResult[0];
-    return search ? search.id : null;
+    return match ? match.id : null;
   }
 
   async getSubtitles(
@@ -376,27 +371,34 @@ export class KisskhScraper extends BaseProvider {
       return savedSubtitles;
     }
     if (!kisskhId) {
-      const search = await this.searchContent(
-        content.title,
-        content.type,
+      const search = await findTitleMatch(
+        titleAliases(content),
+        (query) =>
+          this.searchContent(
+            query,
+            content.type,
+            content.year,
+            content.season,
+            true,
+            config,
+          ),
         content.year,
         content.season,
-        true,
-        config,
       );
-      if (!search[0]) return [];
-      kisskhId = search[0]?.id;
+      if (!search) return [];
+      kisskhId = search.id;
     }
+    const targetId = kisskhId;
     const subtitles = await this.trySources<Subtitle[]>(async (source) => {
       const episodeData = await this._getEpisode(
-        kisskhId,
+        targetId,
         content.episode,
         config,
         source,
       );
       return await this._getSubtitles(
         episodeData.episodeId,
-        kisskhId,
+        targetId,
         content.episode,
         config,
         source,
@@ -454,10 +456,12 @@ export class KisskhScraper extends BaseProvider {
         );
         const stream = await this._getStream(episodeId, token, config, source);
         if (!stream?.Video) continue;
-        if (!isPlayableStream(stream)) continue;
         // Handle rate limit
-        if (stream.Video.includes(RATE_LIMIT_DESCRIPTION))
-          throw new RateLimitError(content.title);
+        if (stream.Video.includes(RATE_LIMIT_DESCRIPTION)) {
+          rateLimitError = new RateLimitError(content.title);
+          continue;
+        }
+        if (!isPlayableStream(stream)) continue;
         const url = this._fixUrl(stream.Video);
         if (seenUrls.has(url)) continue;
         seenUrls.add(url);
@@ -550,12 +554,14 @@ export class KisskhScraper extends BaseProvider {
     isFilter: boolean = true,
     config?: UserConfig,
   ): Promise<SearchResult[]> {
-    const searchData = await this.trySources<SearchResult[]>(async (source) => {
-      const url = `${this.getSearchUrl(config, source)}${encodeURIComponent(title)}&type=0`;
-      this.logger.log(`GET search | ${url}`);
-      const data = await kisskhFailover.get<SearchResult[]>(url);
-      return data && Array.isArray(data) ? data : null;
-    });
+    const searchData = await this.trySources<SearchResult[]>(
+      async (source) => {
+        const url = `${this.getSearchUrl(config, source)}${encodeURIComponent(title)}&type=0`;
+        this.logger.log(`GET search | ${url}`);
+        const data = await kisskhFailover.get<SearchResult[]>(url);
+        return Array.isArray(data) ? data : null;
+      },
+    );
     if (!searchData) {
       return [];
     }
@@ -575,11 +581,17 @@ export class KisskhScraper extends BaseProvider {
     if (!/^\d+$/.test(kisskhId)) {
       throw new KisskhDetailError(`Invalid kisskh id | ${kisskhId}`);
     }
-    const url = `${this.getDetailUrl(config, source)}/${kisskhId}`;
-    this.logger.log(`GET detail | ${url}`);
-    const episodesData = await kisskhFailover.get<KisskhDetail>(url, {
-      headers: this.headers,
-    });
+    const episodesData = await this.trySources<KisskhDetail>(
+      async (candidate) => {
+        const url = `${this.getDetailUrl(config, candidate)}/${kisskhId}`;
+        this.logger.log(`GET detail | ${url}`);
+        const data = await kisskhFailover.get<KisskhDetail>(url, {
+          headers: this.headers,
+        });
+        return data ?? null;
+      },
+      source ? [source] : undefined,
+    );
     if (episodesData) {
       return episodesData;
     } else
@@ -652,18 +664,19 @@ export class KisskhScraper extends BaseProvider {
     episode?: number,
     config?: UserConfig,
     source?: string,
-  ): Promise<Subtitle[]> {
+  ): Promise<Subtitle[] | null> {
     const token = await this._getToken(episodeId, this.subGuid, config, source);
-    const subtitleUrl = this.getSubUrl(config, source).replace("{id}", episodeId) + token;
+    const subtitleUrl =
+      this.getSubUrl(config, source).replace("{id}", episodeId) + token;
     this.logger.log(`GET subtitles | ${subtitleUrl}`);
     const subtitleDatas = await kisskhFailover.get<SubResponse[]>(subtitleUrl);
-    if (!subtitleDatas || !Array.isArray(subtitleDatas)) return [];
+    if (!subtitleDatas || !Array.isArray(subtitleDatas)) return null;
     const listOrigin = parseOrigin(subtitleUrl);
     const subtitles: Subtitle[] = [];
     const subtitleRows: Omit<ESubtitleInsert, "createdAt">[] = [];
     subtitleDatas.forEach((subtitleData, index) => {
       const lang = iso639FromCountryCode(subtitleData.land as CountryCode);
-      // src may be mirror-relative; resolve it against the mirror that
+      // src may be source-relative; resolve it against the source that
       // served the list so every later fetch hits a known-good host
         const src = new URL(subtitleData.src, listOrigin).toString();
         rememberSubtitleOrigin(parseOrigin(src));
@@ -705,7 +718,7 @@ export class KisskhScraper extends BaseProvider {
   }
 }
 
-// Sources may live on any operator-supplied host, and subtitle files resolve
+// Deployment sources may live on any host, and subtitle files resolve
 // against the source that served the list. The /subtitle proxy allowlist
 // admits the origins actually seen serving subtitle lists; entries expire
 // with the stream TTL so the registry cannot grow unbounded.

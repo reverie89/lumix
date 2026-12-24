@@ -17,3 +17,10 @@ providers:
     label: 酷播
     mirrors:
       - https://source-a.example
+  # MacCMS: independent content libraries, all searched for streams.
+  maccms:
+    sources:
+      - label: A
+        url: https://source-a.example/api.php/provide/vod/
+      - label: B
+        url: https://source-b.example/api.php/provide/vod/

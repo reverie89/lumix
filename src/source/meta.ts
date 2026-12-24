@@ -22,3 +22,16 @@ export interface ContentId {
   oleId?: string;
   kubbId?: string;
 }
+
+/** Non-empty title variants in lookup order: display title, then original. */
+export function titleAliases(
+  content: Pick<ContentDetail, "title" | "originalTitle">,
+): string[] {
+  return [
+    ...new Set(
+      [content.title, content.originalTitle].filter(
+        (value): value is string => !!value && value.trim().length > 0,
+      ),
+    ),
+  ];
+}

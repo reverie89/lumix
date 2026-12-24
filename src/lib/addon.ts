@@ -14,9 +14,11 @@ import {
 import ProviderService, {
   ProviderContentSource,
 } from "../service/provider/provider-service.js";
+import { upsertContent } from "../db/queries.js";
 import { KisskhScraper } from "../source/kisskh.js";
 import { OleScraper } from "../source/ole.js";
 import { KubbScraper } from "../source/kubb.js";
+import { MaccmsScraper } from "../source/maccms.js";
 import { ContentDetail, ContentId } from "../source/meta.js";
 import { BaseProvider } from "../source/provider.js";
 import { tmdb, isTmdbEnabled, tmdbLanguage } from "../source/tmdb.js";
@@ -30,7 +32,8 @@ import { Prefix, Provider, UserConfig } from "../utils/config.js";
 const kisskh = new KisskhScraper(Provider.KISSKH);
 const ole = new OleScraper(Provider.OLE);
 const kubb = new KubbScraper(Provider.KUBB);
-export const providers: BaseProvider[] = [kisskh, ole, kubb];
+const maccms = new MaccmsScraper(Provider.MACCMS);
+export const providers: BaseProvider[] = [kisskh, ole, kubb, maccms];
 const logger = new Logger("ADDON");
 
 // Empty/error results are cached briefly so a dead upstream or unresolvable
@@ -51,12 +54,24 @@ async function resolveMetaContent(
 ): Promise<ContentDetail | null> {
   let content: ContentDetail | null = cache.get(contentKey);
   if (!content) {
-    content = await ProviderService.getDbContent(
+    const dbContent = await ProviderService.getDbContent(
       contentType,
       probe,
       parseInt(season ?? "1"),
     );
-    if (!content) {
+    if (dbContent) {
+      content = dbContent;
+      // Rows saved before originalTitle was persisted heal from TMDB once,
+      // then serve every provider both title aliases from the db.
+      if (!content.originalTitle && isTmdbEnabled()) {
+        const refreshed = await remote();
+        if (refreshed?.originalTitle) {
+          content = { ...content, ...refreshed };
+          await upsertContent(content.id, content);
+          cache.set(contentKey, content, TTL_MS.content);
+        }
+      }
+    } else {
       content = await remote();
       if (content) cache.set(contentKey, content, TTL_MS.content);
       else onMiss();

@@ -254,6 +254,9 @@ class ProviderService {
       year: dbContentAndProvider.year,
       type: type,
     };
+    if (dbContentAndProvider.originalTitle) {
+      dbContent.originalTitle = dbContentAndProvider.originalTitle;
+    }
     if (imdbId) dbContent.imdbId = imdbId;
     if (tmdbId) dbContent.tmdbId = tmdbId;
     if (dbContentAndProvider.imdbId)

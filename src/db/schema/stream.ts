@@ -16,6 +16,8 @@ export const stream = sqliteTable(
       .references(() => providerContent.id),
     provider: text("provider").notNull(),
     externalId: text("external_id"),
+    source: text("source"),
+    label: text("label"),
     season: text("season").notNull(),
     episode: text("episode").notNull(),
     url: text("url").notNull(),

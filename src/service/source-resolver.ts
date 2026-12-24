@@ -2,7 +2,12 @@ import fs from "node:fs";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { Provider } from "../utils/config.js";
-import { isSourceUrl, kubbHostKey, sourceHostKey } from "../utils/format.js";
+import {
+  isSourceUrl,
+  kubbHostKey,
+  sourceBaseKey,
+  sourceHostKey,
+} from "../utils/format.js";
 import { Logger } from "../utils/logger.js";
 
 // Provider sources live at a fixed container-mounted path; tests load the
@@ -26,6 +31,21 @@ const mirrorProviderSchema = z
   })
   .strict();
 
+// MacCMS bases are independent content libraries: each entry is its own
+// upstream source with an optional operator label.
+const maccmsProviderSchema = z
+  .object({
+    sources: z.array(
+      z
+        .object({
+          label: z.string().optional(),
+          url: z.string(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 const sourcesFileSchema = z
   .object({
     providers: z
@@ -33,6 +53,7 @@ const sourcesFileSchema = z
         kisskh: mirrorProviderSchema.optional(),
         ole: mirrorProviderSchema.optional(),
         kubb: mirrorProviderSchema.optional(),
+        maccms: maccmsProviderSchema.optional(),
       })
       .strict(),
   })
@@ -127,6 +148,8 @@ function sourceKey(provider: Provider, url: string): string | null {
       return sourceHostKey(url);
     case Provider.KUBB:
       return kubbHostKey(url);
+    case Provider.MACCMS:
+      return sourceBaseKey(url);
   }
 }
 
@@ -141,6 +164,13 @@ function readSourceEntries(
 ): RawSourceEntry[] {
   const config = sources.providers[provider];
   if (!config) return [];
+  if (provider === Provider.MACCMS) {
+    const maccmsConfig = config as z.infer<typeof maccmsProviderSchema>;
+    return maccmsConfig.sources.map((source) => ({
+      label: source.label?.trim() ?? "",
+      url: source.url.trim(),
+    }));
+  }
   const mirrorConfig = config as z.infer<typeof mirrorProviderSchema>;
   const label = mirrorConfig.label?.trim() ?? "";
   return mirrorConfig.mirrors.map((url) => ({ label, url: url.trim() }));
@@ -176,6 +206,10 @@ export function resolveSources(
     [Provider.KUBB]: parseSources(
       Provider.KUBB,
       readSourceEntries(file, Provider.KUBB),
+    ),
+    [Provider.MACCMS]: parseSources(
+      Provider.MACCMS,
+      readSourceEntries(file, Provider.MACCMS),
     ),
   };
 }
